@@ -2,12 +2,9 @@ package studio.slidebranch;
 
 import com.google.gson.JsonObject;
 import java.nio.file.Files;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.HexFormat;
 import static studio.slidebranch.Database.number;
 
 final class ProjectActions {
@@ -96,7 +93,8 @@ final class ProjectActions {
             long imageBytes = 0;
             for (var asset : db.rows("""
                     SELECT DISTINCT a.id,a.storage_key FROM assets a JOIN image_nodes n ON n.asset_id=a.id
-                    JOIN slides s ON s.id=n.slide_id WHERE s.deck_id=? AND n.cleared_at IS NULL
+                    JOIN slides s ON s.id=n.slide_id WHERE s.deck_id=? AND a.purged_at IS NULL
+                        AND (n.cleared_at IS NULL OR EXISTS (SELECT 1 FROM export_items i WHERE i.node_id=n.id))
                     """, deck)) {
                 var path = studio.assets.resolve((String) asset.get("storage_key"));
                 if (Files.isRegularFile(path)) {
@@ -114,68 +112,4 @@ final class ProjectActions {
         });
     }
 
-    private List<Map<String, Object>> candidates(long deck) throws Exception {
-        db.one("SELECT id FROM decks WHERE id=? AND deleted_at IS NULL", deck);
-        if (db.rows("SELECT id FROM exports WHERE deck_id=? AND status='succeeded' LIMIT 1", deck).isEmpty()) {
-            throw new Problem(409, "请先成功导出此项目。");
-        }
-        return db.rows("""
-                SELECT DISTINCT a.* FROM assets a JOIN image_nodes n ON n.asset_id=a.id
-                JOIN slides s ON s.id=n.slide_id
-                WHERE s.deck_id=? AND a.purged_at IS NULL
-                AND NOT EXISTS(SELECT 1 FROM library_items l WHERE l.asset_id=a.id AND l.deleted_at IS NULL)
-                AND NOT EXISTS(SELECT 1 FROM image_nodes x JOIN export_items e ON e.node_id=x.id WHERE x.asset_id=a.id)
-                AND NOT EXISTS(SELECT 1 FROM image_nodes x JOIN slides p ON p.id=x.slide_id
-                    WHERE x.asset_id=a.id AND (p.deck_id<>? OR p.selected_node_id=x.id) AND x.cleared_at IS NULL)
-                AND NOT EXISTS(SELECT 1 FROM image_nodes x JOIN generation_jobs j ON j.source_node_id=x.id
-                    WHERE x.asset_id=a.id AND j.status IN ('queued','running'))
-                ORDER BY a.id
-                """, deck, deck);
-    }
-
-    Map<String, Object> previewCleanup(long deck) throws Exception {
-        return db.transaction(() -> {
-            var candidates = candidates(deck);
-            long bytes = 0;
-            for (var asset : candidates) {
-                var path = studio.assets.resolve((String) asset.get("storage_key"));
-                if (Files.isRegularFile(path)) {
-                    bytes += Files.size(path);
-                }
-            }
-            var ids = new ArrayList<Long>();
-            for (var asset : candidates) {
-                ids.add(number(asset, "id"));
-            }
-            String token = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(ids.toString().getBytes(StandardCharsets.UTF_8)));
-            return Map.of("file_count", candidates.size(), "bytes", bytes, "token", token);
-        });
-    }
-
-    Map<String, Object> cleanup(long deck, String token) throws Exception {
-        var result = db.transaction(() -> {
-            var preview = previewCleanup(deck);
-            if (token != null && !token.equals(preview.get("token"))) {
-                throw new Problem(409, "可清理图片已变化，请重新预览后确认。");
-            }
-            for (var asset : candidates(deck)) {
-                db.execute("UPDATE image_nodes SET cleared_at=CURRENT_TIMESTAMP WHERE asset_id=?", asset.get("id"));
-                db.execute("UPDATE assets SET purged_at=CURRENT_TIMESTAMP WHERE id=?", asset.get("id"));
-            }
-            return preview;
-        });
-        purgeFiles();
-        return result;
-    }
-
-    // The committed marker is a durable deletion queue. Startup retries interrupted filesystem work.
-    void purgeFiles() throws Exception {
-        db.transaction(() -> {
-            for (var asset : db.rows("SELECT storage_key FROM assets WHERE purged_at IS NOT NULL")) {
-                Files.deleteIfExists(studio.assets.resolve((String) asset.get("storage_key")));
-            }
-            return null;
-        });
-    }
 }

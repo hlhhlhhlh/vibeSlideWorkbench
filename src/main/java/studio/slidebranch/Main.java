@@ -20,17 +20,25 @@ import java.util.Map;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.sql.SQLException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import static studio.slidebranch.Database.number;
 
 public final class Main {
     private static final Gson JSON = new GsonBuilder().serializeNulls().create();
+    private static final Pattern TRASH_IMAGE_PATH = Pattern.compile("/api/trash/candidates/([1-9][0-9]*)/(image|thumbnail)");
+    private static final Pattern TRASH_CONTENT_PATH = Pattern.compile("/api/trash/(deck|slide)/([1-9][0-9]*)/contents");
+    private static final Pattern TRASH_CONTENT_IMAGE_PATH = Pattern.compile(
+            "/api/trash/(deck|slide)/([1-9][0-9]*)/images/([1-9][0-9]*)/(image|thumbnail)");
     private final Studio studio;
     private final Accounts accounts;
     private final Invitations invitations;
+    private final Trash trash;
+    private final TrashCleanup trashCleanup;
     private final Executor requests;
     private URI shareAddress;
     private HttpServer sharingServer;
@@ -40,6 +48,8 @@ public final class Main {
         this.requests = requests;
         invitations = new Invitations(studio.db);
         accounts = new Accounts(studio.db, invitations);
+        trashCleanup = new TrashCleanup(studio);
+        trash = new Trash(studio, accounts, trashCleanup);
     }
 
     public static void main(String[] args) throws Exception {
@@ -76,6 +86,7 @@ public final class Main {
         main.attach(server, binding);
         workers.scheduleWithFixedDelay(() -> run(generations::dispatch), 0, 350, TimeUnit.MILLISECONDS);
         workers.scheduleWithFixedDelay(() -> run(studio::runExport), 0, 350, TimeUnit.MILLISECONDS);
+        workers.scheduleWithFixedDelay(() -> run(main.trashCleanup::sweep), 0, 1, TimeUnit.DAYS);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.stop(0);
             main.stopSharing();
@@ -176,6 +187,10 @@ public final class Main {
             return;
         }
         var user = accounts.requireSessionIfEnabled(exchange);
+        if (path.equals("/api/trash") || path.startsWith("/api/trash/")) {
+            trashRoute(exchange, method, path, user);
+            return;
+        }
         if (path.equals("/api/settings")) {
             settingsRoute(exchange, method, user);
             return;
@@ -213,6 +228,120 @@ public final class Main {
             return;
         }
         throw new Problem(404, "地址不存在。");
+    }
+
+    private void trashRoute(HttpExchange exchange, String method, String path, Accounts.User user) throws Exception {
+        if (method.equals("GET")) {
+            readTrash(exchange, path, user);
+            return;
+        }
+        if (!method.equals("POST")) {
+            throw new Problem(404, "地址不存在。");
+        }
+        switch (path) {
+            case "/api/trash/restore" -> {
+                var item = trashItem(body(exchange));
+                trash.restore(user, item.kind(), item.id());
+                json(exchange, 200, Map.of("ok", true));
+            }
+            case "/api/trash/restore-batch" -> {
+                int restored = trash.restoreBatch(user, trashItems(body(exchange)));
+                json(exchange, 200, Map.of("restored", restored));
+            }
+            case "/api/trash/delete-batch" -> {
+                int deleted = trash.deleteBatch(user, trashItems(body(exchange)));
+                run(trashCleanup::removePendingFiles);
+                json(exchange, 200, Map.of("deleted", deleted));
+            }
+            case "/api/trash/candidate/restore-to", "/api/trash/candidate/delete" -> changeTrashedImage(exchange, path, user);
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private void changeTrashedImage(HttpExchange exchange, String path, Accounts.User user) throws Exception {
+        var data = body(exchange);
+        var root = trashItem(data);
+        Long node = optionalId(data, "node");
+        if (node == null) {
+            throw new Problem(400, "请选择候选图。");
+        }
+        switch (path) {
+            case "/api/trash/candidate/restore-to" -> {
+                Long target = optionalId(data, "slide");
+                if (target == null) {
+                    throw new Problem(400, "请选择目标页面。");
+                }
+                json(exchange, 200, Map.of("id", trash.restoreImageTo(user, root, node, target)));
+            }
+            case "/api/trash/candidate/delete" -> {
+                trash.deleteImageInScope(user, root, node);
+                run(trashCleanup::removePendingFiles);
+                json(exchange, 200, Map.of("ok", true));
+            }
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private void readTrash(HttpExchange exchange, String path, Accounts.User user) throws Exception {
+        if (path.equals("/api/trash")) {
+            json(exchange, 200, trash.list(user));
+            return;
+        }
+        if (path.equals("/api/trash/destinations")) {
+            json(exchange, 200, Map.of("pages", trash.destinations(user)));
+            return;
+        }
+        var candidate = TRASH_IMAGE_PATH.matcher(path);
+        if (candidate.matches()) {
+            var asset = trash.candidateAsset(user, Long.parseLong(candidate.group(1)));
+            trashImage(exchange, asset, candidate.group(2).equals("thumbnail"));
+            return;
+        }
+        var contents = TRASH_CONTENT_PATH.matcher(path);
+        if (contents.matches()) {
+            json(exchange, 200, trash.contents(user, contents.group(1), Long.parseLong(contents.group(2))));
+            return;
+        }
+        var image = TRASH_CONTENT_IMAGE_PATH.matcher(path);
+        if (image.matches()) {
+            var asset = trash.contentAsset(user, image.group(1), Long.parseLong(image.group(2)),
+                    Long.parseLong(image.group(3)));
+            trashImage(exchange, asset, image.group(4).equals("thumbnail"));
+            return;
+        }
+        throw new Problem(404, "地址不存在。");
+    }
+
+    private static Trash.Item trashItem(JsonObject data) {
+        Long id = optionalId(data, "id");
+        if (id == null) {
+            throw new Problem(400, "请选择回收站记录。");
+        }
+        return new Trash.Item(field(data, "kind", 12), id);
+    }
+
+    private static List<Trash.Item> trashItems(JsonObject data) {
+        var items = data.get("items");
+        if (items == null || !items.isJsonArray() || items.getAsJsonArray().isEmpty()) {
+            throw new Problem(400, "请选择回收站记录。");
+        }
+        var unique = new LinkedHashSet<Trash.Item>();
+        for (var item : items.getAsJsonArray()) {
+            if (!item.isJsonObject()) {
+                throw new Problem(400, "回收站记录无效。");
+            }
+            unique.add(trashItem(item.getAsJsonObject()));
+        }
+        return List.copyOf(unique);
+    }
+
+    private void trashImage(HttpExchange exchange, Map<String, Object> asset, boolean thumbnail) throws IOException {
+        Path source = studio.assets.resolve((String) asset.get("storage_key"));
+        if (thumbnail) {
+            bytes(exchange, 200, "image/png", Images.thumbnail(source));
+            return;
+        }
+        file(exchange, source, (String) asset.get("mime_type"));
     }
 
     private boolean collectionRoute(HttpExchange exchange, String method, String path, Accounts.User user)
@@ -283,15 +412,24 @@ public final class Main {
             readProjectResource(exchange, resource, id);
             return;
         }
+        if (resource.equals("nodes") && method.equals("DELETE") && action.isEmpty()) {
+            trash.deleteCandidate(user, id);
+            json(exchange, 200, Map.of("ok", true));
+            return;
+        }
         if (resource.equals("slides")) {
+            if (method.equals("POST") && action.equals("restore")) {
+                trash.restore(user, "slide", id);
+                json(exchange, 200, Map.of("ok", true));
+                return;
+            }
             if (method.equals("POST")) {
+                studio.activeSlide(id);
                 slideAction(exchange, id, action);
                 return;
             }
             if (method.equals("DELETE") && action.isEmpty()) {
-                if (studio.db.execute("UPDATE slides SET deleted_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL", id) == 0) {
-                    throw new Problem(404, "页面不存在。");
-                }
+                trash.deleteSlide(user, id);
                 json(exchange, 200, Map.of("ok", true));
                 return;
             }
@@ -345,12 +483,12 @@ public final class Main {
         }
         switch (method) {
             case "GET" -> readDeck(exchange, id, action, access);
-            case "POST" -> postDeckAction(exchange, id, action);
+            case "POST" -> postDeckAction(exchange, id, action, user);
             case "DELETE" -> {
                 if (!action.isEmpty()) {
                     throw new Problem(404, "地址不存在。");
                 }
-                studio.deleteDeck(id);
+                trash.deleteDeck(user, id);
                 json(exchange, 200, Map.of("ok", true));
             }
             default -> throw new Problem(404, "地址不存在。");
@@ -406,7 +544,6 @@ public final class Main {
                 deck.put("access", access.nameForApi());
                 json(exchange, 200, deck);
             }
-            case "cleanup" -> json(exchange, 200, new ProjectActions(studio).previewCleanup(id));
             case "costs" -> json(exchange, 200, studio.costs(id));
             default -> throw new Problem(404, "地址不存在。");
         }
@@ -416,7 +553,7 @@ public final class Main {
         switch (resource) {
             case "jobs" -> json(exchange, 200, studio.job(id));
             case "nodes" -> {
-                var asset = studio.nodeAsset(id);
+                var asset = studio.visibleNodeAsset(id);
                 file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));
             }
             case "exports" -> {
@@ -433,16 +570,10 @@ public final class Main {
         }
     }
 
-    private void postDeckAction(HttpExchange exchange, long id, String action) throws Exception {
+    private void postDeckAction(HttpExchange exchange, long id, String action, Accounts.User user) throws Exception {
         JsonObject data = body(exchange);
         switch (action) {
-            case "cleanup" -> {
-                String token = null;
-                if (data.has("token")) {
-                    token = optionalText(data, "token");
-                }
-                json(exchange, 200, new ProjectActions(studio).cleanup(id, token));
-            }
+            case "discard-candidates" -> json(exchange, 200, Map.of("moved", trash.discardCandidates(user, id)));
             case "generate" -> json(exchange, 201, Map.of("jobs", new ProjectActions(studio).generateDeck(id, count(data))));
             case "style" -> {
                 if (studio.db.execute("UPDATE decks SET style=? WHERE id=?", optionalText(data, "style"), id) == 0) {
@@ -480,9 +611,10 @@ public final class Main {
             throw new Problem(404, "地址不存在。");
         }
         var access = accounts.projectAccess(user, deck);
+        studio.db.one("SELECT id FROM decks WHERE id=? AND deleted_at IS NULL", deck);
         if (!method.equals("GET")) {
             boolean ownerOnly = resource.equals("decks")
-                    && (method.equals("DELETE") || action.equals("cleanup") || action.equals("members"));
+                    && (method.equals("DELETE") || action.equals("members"));
             access.require(ownerOnly ? Accounts.Access.OWNER : Accounts.Access.EDITOR);
         }
         return access;
@@ -556,10 +688,6 @@ public final class Main {
                 }
                 created(exchange, studio.useLibrary(id, item, expectedRevision(data)));
             }
-            case "restore" -> {
-                studio.restore(id);
-                json(exchange,200,Map.of("ok",true));
-            }
             case "move" -> {
                 Long position = optionalId(data, "position");
                 if (position != null) {
@@ -571,7 +699,7 @@ public final class Main {
             }
             case "select" -> {
                 Long node = optionalId(data, "node");
-                if (node == null) {
+                if (node == null && (!data.has("node") || !data.get("node").isJsonNull())) {
                     throw new Problem(400, "请选择图片。");
                 }
                 studio.select(id, node);
@@ -746,7 +874,8 @@ public final class Main {
             case "/import-example.json" -> "application/json";
             case "/" -> "text/html";
             case "/app.css" -> "text/css";
-            case "/app.js", "/theme.js", "/accounts.js" -> "text/javascript";
+            case "/app.js", "/theme.js", "/accounts.js", "/trash.js", "/trash-preview.js",
+                    "/trash-candidate.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

@@ -32,7 +32,6 @@ final class Studio {
             }
             return null;
         });
-        new ProjectActions(this).purgeFiles();
     }
 
     long createDeck(String title, String style, Long owner) throws Exception {
@@ -66,12 +65,6 @@ final class Studio {
         return rows;
     }
 
-    void deleteDeck(long id) throws Exception {
-        if (db.execute("UPDATE decks SET deleted_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL", id) == 0) {
-            throw new Problem(404, "演示稿不存在。");
-        }
-    }
-
     private void activeDeck(long id) throws SQLException {
         db.one("SELECT id FROM decks WHERE id=? AND deleted_at IS NULL", id);
     }
@@ -83,7 +76,10 @@ final class Studio {
                         SELECT s.*, s.requirements_revision AS board_id FROM slides s
                         WHERE deck_id=? AND deleted_at IS NULL ORDER BY position
                         """, id),
-                "trash", db.rows("SELECT id,title FROM slides WHERE deck_id=? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC,id DESC", id),
+                "trash", db.rows("""
+                        SELECT id,title FROM slides WHERE deck_id=? AND deleted_at IS NOT NULL AND purged_at IS NULL
+                        ORDER BY deleted_at DESC,id DESC
+                        """, id),
                 "boards", db.rows("""
                         SELECT requirements_revision AS id, id AS slide_id, page_type, required_text,
                             content, local_style, 1 AS active
@@ -95,7 +91,8 @@ final class Studio {
                             j.instruction, j.provider
                         FROM image_nodes n JOIN slides s ON s.id=n.slide_id
                         LEFT JOIN generation_jobs j ON j.id=n.job_id
-                        WHERE s.deck_id=? AND s.deleted_at IS NULL AND n.cleared_at IS NULL ORDER BY n.id
+                        WHERE s.deck_id=? AND s.deleted_at IS NULL AND n.deleted_at IS NULL AND n.cleared_at IS NULL
+                        ORDER BY n.id
                         """, id),
                 "jobs", db.rows("""
                         SELECT j.*, j.source_node_id AS parent_node_id,
@@ -183,17 +180,21 @@ final class Studio {
                 + "AND deleted_at IS NULL", deck), "last");
     }
 
-    private Map<String, Object> activeSlide(long id) throws SQLException {
+    Map<String, Object> activeSlide(long id) throws SQLException {
         return db.one("""
                 SELECT s.* FROM slides s JOIN decks d ON d.id=s.deck_id
                 WHERE s.id=? AND s.deleted_at IS NULL AND d.deleted_at IS NULL
                 """, id);
     }
 
-    void select(long slide, long node) throws Exception {
+    void select(long slide, Long node) throws Exception {
         db.transaction(() -> {
             activeSlide(slide);
-            db.one("SELECT id FROM image_nodes WHERE id=? AND slide_id=? AND cleared_at IS NULL", node, slide);
+            if (node != null) {
+                db.one("""
+                        SELECT id FROM image_nodes WHERE id=? AND slide_id=? AND deleted_at IS NULL AND cleared_at IS NULL
+                        """, node, slide);
+            }
             db.execute("UPDATE slides SET selected_node_id=? WHERE id=?", node, slide);
             return null;
         });
@@ -228,22 +229,21 @@ final class Studio {
         });
     }
 
-    void restore(long slide) throws Exception {
-        db.transaction(() -> {
-            var row = db.one("SELECT deck_id FROM slides WHERE id=? AND deleted_at IS NOT NULL", slide);
-            activeDeck(number(row, "deck_id"));
-            db.execute("UPDATE slides SET position=?, deleted_at=NULL WHERE id=?", maxPosition(number(row,"deck_id")) + 1, slide);
-            return null;
-        });
-    }
-
     long upload(long slide, Long expected, byte[] bytes) throws Exception {
         return db.transaction(() -> {
             Images.Asset file = Images.save(assets, bytes);
             var current = requirements(slide, expected);
-            return db.insert("INSERT INTO image_nodes(slide_id, asset_id, requirements_snapshot_json) VALUES(?,?,?)",
-                    slide, saveAsset(file), snapshot(current));
+            return insertImageWithSnapshot(slide, saveAsset(file), current);
         });
+    }
+
+    long addRestoredImage(long slide, long asset) throws SQLException {
+        return insertImageWithSnapshot(slide, asset, requirements(slide, null));
+    }
+
+    private long insertImageWithSnapshot(long slide, long asset, Map<String, Object> current) throws SQLException {
+        return db.insert("INSERT INTO image_nodes(slide_id, asset_id, requirements_snapshot_json) VALUES(?,?,?)",
+                slide, asset, snapshot(current));
     }
 
     long enqueue(long slide, Long expected, Long parent, String instruction) throws Exception {
@@ -273,7 +273,7 @@ final class Studio {
                 var source = db.one("""
                         SELECT COALESCE(j.requirements_snapshot_json, n.requirements_snapshot_json) AS snapshot
                         FROM image_nodes n LEFT JOIN generation_jobs j ON j.id=n.job_id
-                        WHERE n.id=? AND n.slide_id=? AND n.cleared_at IS NULL
+                        WHERE n.id=? AND n.slide_id=? AND n.deleted_at IS NULL AND n.cleared_at IS NULL
                         """, parent, slide);
                 if (instruction.isBlank()) {
                     prompt = requirementChanges((String) source.get("snapshot"), current);
@@ -317,7 +317,7 @@ final class Studio {
     private long saveAsset(Images.Asset file) throws SQLException {
         db.execute("""
                 INSERT INTO assets(sha256, storage_key, mime_type, width, height, byte_size)
-                VALUES(?,?,?,?,?,?) ON CONFLICT(sha256) DO UPDATE SET purged_at=NULL
+                VALUES(?,?,?,?,?,?) ON CONFLICT(sha256) DO UPDATE SET purged_at=NULL, file_deleted_at=NULL
                 """, file.hash(), file.key(), file.mime(), file.width(), file.height(), file.size());
         return number(db.one("SELECT id FROM assets WHERE sha256=?", file.hash()), "id");
     }
@@ -337,7 +337,8 @@ final class Studio {
                 SELECT l.*, a.mime_type, a.width, a.height, a.byte_size,
                     (SELECT COUNT(*) FROM image_nodes n JOIN slides s ON s.id=n.slide_id
                         JOIN decks d ON d.id=s.deck_id WHERE n.library_item_id=l.id
-                        AND s.deleted_at IS NULL AND d.deleted_at IS NULL AND n.cleared_at IS NULL) AS usage_count
+                        AND s.deleted_at IS NULL AND d.deleted_at IS NULL
+                        AND n.deleted_at IS NULL AND n.cleared_at IS NULL) AS usage_count
                 FROM library_items l JOIN assets a ON a.id=l.asset_id WHERE l.deleted_at IS NULL
                 """ + filter + " ORDER BY l.id DESC", values.toArray());
         for (var row : rows) {
@@ -351,7 +352,8 @@ final class Studio {
                 SELECT l.*, a.mime_type, a.width, a.height, a.byte_size,
                     (SELECT COUNT(*) FROM image_nodes n JOIN slides s ON s.id=n.slide_id
                         JOIN decks d ON d.id=s.deck_id WHERE n.library_item_id=l.id
-                        AND s.deleted_at IS NULL AND d.deleted_at IS NULL AND n.cleared_at IS NULL) AS usage_count
+                        AND s.deleted_at IS NULL AND d.deleted_at IS NULL
+                        AND n.deleted_at IS NULL AND n.cleared_at IS NULL) AS usage_count
                 FROM library_items l JOIN assets a ON a.id=l.asset_id
                 WHERE l.id=? AND l.deleted_at IS NULL
                 """, id);
@@ -447,7 +449,7 @@ final class Studio {
             var job = db.one("SELECT * FROM generation_jobs WHERE id=? AND slide_id=? AND status='failed'",
                     jobId, slide);
             if (job.get("source_node_id") != null) {
-                nodeAsset(((Number) job.get("source_node_id")).longValue());
+                visibleNodeAsset(((Number) job.get("source_node_id")).longValue());
             }
             return insertJob(slide, job.get("source_node_id"), jobId,
                     (String) job.get("requirements_snapshot_json"), (String) job.get("instruction"));
@@ -564,6 +566,15 @@ final class Studio {
 
     Map<String, Object> nodeAsset(long node) throws SQLException {
         return db.one("SELECT a.* FROM assets a JOIN image_nodes n ON n.asset_id=a.id WHERE n.id=? AND n.cleared_at IS NULL AND a.purged_at IS NULL", node);
+    }
+
+    Map<String, Object> visibleNodeAsset(long node) throws SQLException {
+        return db.one("""
+                SELECT a.* FROM assets a JOIN image_nodes n ON n.asset_id=a.id
+                JOIN slides s ON s.id=n.slide_id JOIN decks d ON d.id=s.deck_id
+                WHERE n.id=? AND n.deleted_at IS NULL AND n.cleared_at IS NULL AND a.purged_at IS NULL
+                    AND s.deleted_at IS NULL AND d.deleted_at IS NULL
+                """, node);
     }
 
     long enqueueExport(long deck, String format) throws Exception {

@@ -150,16 +150,24 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 | 导入文稿 | POST /api/decks/import，请求体为模板 JSON，返回新演示稿 id |
 | 单页多个候选 | POST /api/slides/{slide}/generate，增加 count；修改图时继续传 parent 和 instruction。返回首个 id 以及全部 jobs ID |
 | 整稿生成 | POST /api/decks/{deck}/generate，传 count，返回全部 jobs ID。未传 count 时每页生成一张，API 支持 1 到 16 张 |
-| 清理预览 | GET /api/decks/{deck}/cleanup，返回 file_count、bytes 和 token |
-| 确认清理 | POST /api/decks/{deck}/cleanup，传预览 token。可清理清单变化时返回 409，用户重新预览确认 |
+| 回收站 | GET /api/trash，列出可恢复的项目、页面和候选图及到期时间 |
+| 恢复记录 | POST /api/trash/restore，传 kind（deck、slide 或 candidate）和 id |
+| 批量恢复 | POST /api/trash/restore-batch，传 items 数组，每项含 kind 和 id |
+| 永久删除 | POST /api/trash/delete-batch，传 items 数组，仅处理可操作的回收站记录 |
+| 回收站内容 | GET /api/trash/{kind}/{id}/contents，查看已删除项目或页面的页面要求与图片 |
+| 单独处理候选图 | POST /api/trash/candidate/restore-to 或 delete，传候选图所属回收站记录的 kind、id 和图片节点 node。恢复时另传目标页面 slide |
+| 移除候选图 | DELETE /api/nodes/{id}，采用图须先换图或取消采用 |
+| 批量整理候选图 | POST /api/decks/{deck}/discard-candidates，只处理已有采用图的页面，返回 moved |
 | 项目空间 | GET /api/decks 的每个项目包含 storage，其中 image_bytes 为去重图片文件大小，export_bytes 为导出文件大小，total_bytes 为两者之和 |
 
-在项目至少成功导出一次后，可以在导出对话框点击“清理未采用图片”。确认后永久删除符合条件的磁盘文件。历史导出引用、有效素材库引用、其他项目使用的图片、当前采用图，以及排队或运行中改图任务的源图都会保留。
+在首页或项目页面打开回收站，可以按项目、页面、候选图筛选，勾选后批量恢复。删除项目时，项目内的页面、图片和工作台内的导出随项目保留。删除页面时，页面和页内图片一起保留。点击「查看内容」可展开页面要求与图片，缩略图可点开查看原图。恢复上级时，之前单独删除的下级仍留在回收站。项目由所有者删除和恢复。有编辑权限的成员可以删除和恢复页面及候选图。
 
-清理保留少量 assets 元数据、图片节点和 Job 历史，分别通过 purged_at 和 cleared_at 标记文件清除与候选图移除。已清理节点从图库中隐藏，不能再次预览、采用或作为改图源图。用户仍能查看原任务和费用，源文件已清理的改图任务无法重试。文件删除工作会在中断后于下次启动时继续，重新上传相同文件可以创建新的可用节点。
+在已删除项目或页面的「查看内容」里，可以单独恢复或永久删除未采用的候选图。单独恢复可选择任意有编辑权限的有效项目和页面，图片在目标页面以候选图出现。采用图随原页面恢复。
+
+回收站的保留期为 30 天。工作台在启动时及运行期间每天检查到期记录。用户也可以勾选记录后选择「永久删除所选」。清理先提交数据库状态，再删除磁盘文件。仍被其他图片节点、有效素材、历史导出或未完成的任务引用的文件会保留。永久删除项目时，项目在工作台内的导出副本也会清理。文件删除失败会在后续检查中重试。
 
 首页项目卡片展示实际图片文件加导出文件的占用空间，包含回收站页面仍保留的文件，每个项目内部按文件去重。共享文件会分别计入引用它的项目，所有项目数字之和可能大于磁盘的实际总占用。数据库、设置与临时文件不计入此数字。
 
-数据库启动时迁移至版本 5，新增清理标记并保留原记录。接口与浏览器检查使用隔离目录和模拟绘图服务验证。
+数据库启动时迁移至版本 8。升级前已删除的项目和页面从升级时起保留 30 天。
 
 设置中的“同时生图任务数”保存到本机 settings.properties，保存后立即生效，重启后保留。调小数值时已运行的任务继续完成，新任务等到空位后启动。GET /api/settings 返回 generationConcurrency，POST /api/settings 可传非负整数 generationConcurrency，旧调用省略该字段时保留原值。

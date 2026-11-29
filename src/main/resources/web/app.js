@@ -18,7 +18,6 @@ const state = {
     // 「全部生成」每页张数与最近一次批量任务
     batchCount: 1,
     batch: null,
-    cleanupKey: null,
     textDirty: false,
     // 正在拖拽的页面；拖拽期间暂停自动刷新，避免列表被重绘打断
     dragging: null,
@@ -156,7 +155,7 @@ async function api(path, method = "GET", data) {
 
 function toast(message) {
     clearTimeout(toastTimer);
-    const container = document.querySelector("dialog[open]") ?? document.body;
+    const container = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
     container.append($("toast"));
     $("toast").textContent = message;
     $("toast").hidden = false;
@@ -233,13 +232,13 @@ async function loadHome() {
 }
 
 function deleteDeck(deck) {
-    if (!window.confirm("删除项目「" + deck.title + "」？删除后不再显示在首页。")) {
+    if (!window.confirm("将项目「" + deck.title + "」移入回收站？页面、图片和导出记录会一并保留到期。")) {
         return;
     }
     void (async () => {
         try {
             await api("/decks/" + deck.id, "DELETE");
-            toast("已删除「" + deck.title + "」");
+            toast("已将「" + deck.title + "」移入回收站");
         } catch (error) {
             toast(error.message);
         }
@@ -616,7 +615,6 @@ function render() {
     if (!editing) $("generate-all").disabled = true;
     $("members-button").hidden = !(data?.access === "owner" && data.deck.owner_id != null);
     $("slide-count").textContent = data ? String(slides.length) : "";
-    renderTrash(data?.trash ?? []);
     renderSlides(slides);
     renderStage(slide, index, slides.length, viewed);
     renderText(slide);
@@ -624,21 +622,6 @@ function render() {
     renderExports(data?.exports ?? [], slides);
     renderDeckCost(data?.costs);
     $("library-button").disabled = !data;
-}
-
-function renderTrash(items) {
-    $("trash-label").textContent = items.length ? "回收站 · " + items.length : "回收站";
-    const list = $("trash-list");
-    list.replaceChildren();
-    if (items.length === 0) {
-        list.append(element("p", "暂无已删除页面。", "muted"));
-    }
-    for (const slide of items) {
-        const row = element("div", undefined, "trash-row");
-        row.append(element("span", slide.title || "页面 #" + slide.id),
-            button("恢复到末尾", () => act(() => api("/slides/" + slide.id + "/restore", "POST", {})), "", false, "restore"));
-        list.append(row);
-    }
 }
 
 function renderSlides(slides) {
@@ -797,7 +780,7 @@ function renderStage(slide, index, count, viewed) {
     const down = button("下移", () => act(() => api(path + "/move", "POST", { direction: "down" })), "ghost", index === count - 1, "down");
     const insert = button("在后面新建页", () => addSlide(slide.id), "ghost", false, "insert");
     const remove = button("删除", () => {
-        if (window.confirm("删除第 " + (index + 1) + " 页？可在回收站恢复。")) {
+        if (window.confirm("将第 " + (index + 1) + " 页和其中的图片移入回收站？")) {
             void act(() => api(path, "DELETE"));
         }
     }, "ghost danger", false, "trash");
@@ -833,9 +816,10 @@ function renderEditor(editor, slide, viewed) {
     const caption = element("span", "#" + viewed.id + " · " + describe(viewed), "lineage");
     caption.title = caption.textContent;
     const adopted = slide.selected_node_id === viewed.id;
-    const adopt = button(adopted ? "已采用" : "采用这张", () => act(() => api(path + "/select", "POST", { node: viewed.id })),
-        adopted ? "adopted" : "", adopted, "check");
-    adopt.title = "导出时使用这张图片";
+    const adopt = button(adopted ? "取消采用" : "采用这张",
+        () => act(() => api(path + "/select", "POST", { node: adopted ? null : viewed.id })),
+        adopted ? "adopted" : "", false, "check");
+    adopt.title = adopted ? "取消该页的导出图片" : "导出时使用这张图片";
     bar.append(caption);
     const job = state.data.jobs.find((item) => item.id === viewed.generation_job_id);
     if (job) {
@@ -848,6 +832,9 @@ function renderEditor(editor, slide, viewed) {
         return;
     }
     bar.append(adopt);
+    if (!adopted) {
+        bar.append(button("移入回收站", () => moveCandidateToTrash(viewed.id), "ghost", false, "trash"));
+    }
 
     const key = String(viewed.id);
     const form = element("form", undefined, "edit-form");
@@ -988,11 +975,10 @@ function renderGallery(slide, nodes, jobs) {
 }
 
 function renderExports(exports, slides) {
-    // 导出对话框开着时，新完成的导出会改变可清理的图片
-    const key = state.deck + ":" + exports.filter((item) => item.status === "succeeded").length;
-    if ($("exports-dialog").open && key !== state.cleanupKey) {
-        void loadCleanup();
-    }
+    const selected = new Map(slides.filter((slide) => slide.selected_node_id !== null)
+        .map((slide) => [slide.id, slide.selected_node_id]));
+    $("discard-candidates").disabled = !canEditProject() || !state.data?.nodes.some((node) =>
+        selected.has(node.slide_id) && selected.get(node.slide_id) !== node.id);
     const list = $("export-list");
     list.replaceChildren();
     const missing = slides.flatMap((slide, index) => slide.selected_node_id === null ? [index + 1] : []);
@@ -1130,7 +1116,6 @@ $("style-form").onsubmit = (event) => {
         $("style-dialog").close();
     });
 };
-$("trash-button").onclick = () => $("trash-dialog").showModal();
 $("library-button").onclick = () => setLibraryOpen(!state.library.open);
 $("library-close").onclick = () => setLibraryOpen(false);
 $("library-add").onclick = () => $("library-input").click();
@@ -1198,10 +1183,7 @@ $("name-form").onsubmit = (event) => {
         $("name-dialog").close();
     });
 };
-$("exports-button").onclick = () => {
-    $("exports-dialog").showModal();
-    void loadCleanup();
-};
+$("exports-button").onclick = () => $("exports-dialog").showModal();
 for (const format of ["pptx", "pdf"]) {
     $("export-" + format).onclick = () => act(() => api("/decks/" + state.deck + "/exports", "POST", { format }));
 }
@@ -1412,56 +1394,6 @@ $("import-file").onchange = async () => {
     } catch (error) {
         toast(error.message);
     }
-};
-
-// ---------- 清理未采用图片 ----------
-async function loadCleanup() {
-    const deck = state.deck;
-    const exports = state.data?.exports ?? [];
-    const summary = $("cleanup-summary");
-    const action = $("cleanup-project");
-    state.cleanupKey = deck + ":" + exports.filter((item) => item.status === "succeeded").length;
-    action.disabled = true;
-    action.dataset.token = "";
-    action.hidden = state.data?.access !== "owner";
-    if (action.hidden) {
-        summary.textContent = "";
-        return;
-    }
-    if (!exports.some((item) => item.status === "succeeded")) {
-        summary.textContent = "成功导出一次后，可以删除没被采用、也没进过导出的旧图片。";
-        return;
-    }
-    summary.textContent = "正在统计…";
-    try {
-        const preview = await api("/decks/" + deck + "/cleanup");
-        if (deck !== state.deck) {
-            return;
-        }
-        if (preview.file_count === 0) {
-            summary.textContent = "没有可以清理的图片。";
-            return;
-        }
-        summary.replaceChildren("有 ", element("strong", preview.file_count + " 张"),
-            "未采用的图片可以删除，释放 " + formatBytes(preview.bytes) + "。删除后无法恢复，也不能再基于它们修改。");
-        action.dataset.token = preview.token;
-        action.dataset.count = String(preview.file_count);
-        action.disabled = false;
-    } catch (error) {
-        summary.textContent = error.message;
-    }
-}
-
-$("cleanup-project").onclick = () => {
-    const action = $("cleanup-project");
-    if (!window.confirm("永久删除 " + action.dataset.count + " 张未采用的图片？此操作无法撤销。")) {
-        return;
-    }
-    const deck = state.deck;
-    void act(async () => {
-        const result = await api("/decks/" + deck + "/cleanup", "POST", { token: action.dataset.token });
-        toast("已删除 " + result.file_count + " 张图片，释放 " + formatBytes(result.bytes));
-    }).then(loadCleanup);
 };
 
 state.count = readStoredCount("slidebranch-count");

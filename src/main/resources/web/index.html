@@ -11,6 +11,9 @@
     <script src="/theme.js"></script>
     <script src="/app.js" defer></script>
     <script src="/accounts.js" defer></script>
+    <script src="/trash.js" defer></script>
+    <script src="/trash-preview.js" defer></script>
+    <script src="/trash-candidate.js" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -61,6 +64,7 @@
             </div>
             <div class="panel-header home-section">
                 <h2>历史项目 <span id="deck-count" class="count"></span></h2>
+                <button id="home-trash" class="ghost" type="button"><span data-icon="trash"></span><span>回收站</span></button>
             </div>
             <div id="deck-grid" class="deck-grid"></div>
         </div>
@@ -76,7 +80,7 @@
             </div>
             <div id="batch-progress" class="batch-status" role="status" aria-live="polite" hidden></div>
             <div id="slides" class="slides"></div>
-            <button id="trash-button" class="trash-button ghost" disabled><span data-icon="trash"></span><span id="trash-label">回收站</span></button>
+            <button id="trash-button" class="trash-button ghost" type="button" disabled><span data-icon="trash"></span><span>回收站</span></button>
         </aside>
         <aside id="library" class="library" aria-label="素材库" hidden>
             <div class="panel-header">
@@ -212,12 +216,62 @@
             </div>
         </form>
     </dialog>
-    <dialog id="trash-dialog">
+    <dialog id="trash-dialog" aria-labelledby="trash-heading">
         <div class="dialog-header">
-            <h2>本项目回收站</h2>
+            <h2 id="trash-heading">回收站</h2>
             <button class="icon" data-close="trash-dialog" aria-label="关闭"><span data-icon="close"></span></button>
         </div>
+        <p id="trash-status" class="muted" role="status"></p>
+        <div class="trash-filters" role="group" aria-label="回收站分类">
+            <button type="button" class="ghost" data-trash-kind="all" aria-pressed="true">全部</button>
+            <button type="button" class="ghost" data-trash-kind="deck" aria-pressed="false">项目</button>
+            <button type="button" class="ghost" data-trash-kind="slide" aria-pressed="false">页面</button>
+            <button type="button" class="ghost" data-trash-kind="candidate" aria-pressed="false">候选图</button>
+        </div>
+        <div class="trash-batch">
+            <label><input id="trash-select-all" type="checkbox" disabled>全选当前分类</label>
+            <span id="trash-selected-count" class="muted" role="status"></span>
+            <button id="trash-restore-selected" type="button" class="ghost" disabled>恢复所选</button>
+            <button id="trash-delete-selected" type="button" class="ghost danger" disabled>永久删除所选</button>
+        </div>
         <div id="trash-list"></div>
+    </dialog>
+    <dialog id="trash-contents-dialog" aria-labelledby="trash-contents-title">
+        <div class="dialog-header">
+            <h2 id="trash-contents-title"></h2>
+            <button type="button" class="icon" data-close="trash-contents-dialog" aria-label="关闭内容预览"><span data-icon="close"></span></button>
+        </div>
+        <div id="trash-contents-body"></div>
+        <div id="trash-contents-actions" class="dialog-actions"></div>
+    </dialog>
+    <dialog id="trash-image-dialog" aria-labelledby="trash-image-title">
+        <div class="dialog-header">
+            <h2 id="trash-image-title"></h2>
+            <button type="button" class="icon" data-close="trash-image-dialog" aria-label="关闭预览"><span data-icon="close"></span></button>
+        </div>
+        <div id="trash-image-preview"></div>
+        <div id="trash-image-actions" class="dialog-actions"></div>
+    </dialog>
+    <dialog id="trash-candidate-dialog" aria-labelledby="trash-candidate-title">
+        <form id="trash-candidate-form" class="settings-form">
+            <div class="dialog-header">
+                <h2 id="trash-candidate-title">恢复候选图</h2>
+                <button type="button" class="icon" data-close="trash-candidate-dialog" aria-label="关闭恢复设置"><span data-icon="close"></span></button>
+            </div>
+            <p id="trash-candidate-status" class="muted" role="status"></p>
+            <div class="field">
+                <label for="trash-target-project">目标项目</label>
+                <select id="trash-target-project" required></select>
+            </div>
+            <div class="field">
+                <label for="trash-target-slide">目标页面</label>
+                <select id="trash-target-slide" required></select>
+            </div>
+            <div class="dialog-actions">
+                <button type="button" class="ghost" data-close="trash-candidate-dialog">取消</button>
+                <button id="trash-candidate-submit" type="submit" class="primary" disabled>恢复到所选页面</button>
+            </div>
+        </form>
     </dialog>
     <dialog id="name-dialog">
         <form id="name-form">
@@ -246,11 +300,10 @@
         </div>
         <h3 class="subheading">导出记录</h3>
         <div id="export-list"></div>
-        <h3 class="subheading">释放空间</h3>
-        <div class="cleanup-row">
-            <p id="cleanup-summary" class="muted"></p>
-            <button id="cleanup-project" type="button" class="danger-outline" disabled><span data-icon="trash"></span><span>清理</span></button>
-        </div>
+        <h3 class="subheading">候选图</h3>
+        <button id="discard-candidates" type="button" class="ghost" disabled>
+            <span data-icon="trash"></span><span>保留采用图，其余移入回收站</span>
+        </button>
     </dialog>
     <dialog id="batch-dialog" aria-labelledby="batch-title">
         <form id="batch-form" class="settings-form">
