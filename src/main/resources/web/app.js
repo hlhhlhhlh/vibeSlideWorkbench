@@ -146,6 +146,9 @@ async function api(path, method = "GET", data) {
     const response = await fetch("/api" + path, { method, headers, body });
     const result = await response.json();
     if (!response.ok) {
+        if (response.status === 401 && !path.startsWith("/account")) {
+            document.dispatchEvent(new Event("slidebranch-login-required"));
+        }
         throw new Error(result.error || "操作失败");
     }
     return result;
@@ -216,10 +219,15 @@ async function loadHome() {
         info.append(element("strong", deck.title),
             element("small", deck.slide_count + " 页 · " + formatBytes(deck.storage.total_bytes) + " · 更新于 " + formatTime(deck.updated_at)));
         open.append(info);
-        const remove = button(undefined, () => deleteDeck(deck), "icon danger deck-delete", false, "trash");
-        remove.title = "删除项目";
-        remove.setAttribute("aria-label", "删除项目「" + deck.title + "」");
-        card.append(open, remove);
+        card.append(open);
+        if (deck.access === "owner") {
+            const remove = button(undefined, () => deleteDeck(deck), "icon danger deck-delete", false, "trash");
+            remove.title = "删除项目";
+            remove.setAttribute("aria-label", "删除项目「" + deck.title + "」");
+            card.append(remove);
+        } else {
+            info.append(element("small", deck.access === "viewer" ? "共享 · 仅查看" : "共享 · 可编辑"));
+        }
         grid.append(card);
     }
 }
@@ -582,8 +590,13 @@ function selectSlide(slide) {
     render();
 }
 
+function canEditProject() {
+    return state.data?.access !== "viewer";
+}
+
 function render() {
     const data = state.data;
+    const editing = canEditProject();
     renderBatch(data);
     const slides = data?.slides ?? [];
     const index = slides.findIndex((slide) => slide.id === state.slide);
@@ -596,10 +609,12 @@ function render() {
     if (data) {
         document.title = data.deck.title + " · SlideBranch";
     }
-    $("add-slide").disabled = !data;
+    $("add-slide").disabled = !data || !editing;
     $("exports-button").disabled = !data;
-    $("style-button").disabled = !data;
-    $("trash-button").disabled = !data;
+    $("style-button").disabled = !data || !editing;
+    $("trash-button").disabled = !data || !editing;
+    if (!editing) $("generate-all").disabled = true;
+    $("members-button").hidden = !(data?.access === "owner" && data.deck.owner_id != null);
     $("slide-count").textContent = data ? String(slides.length) : "";
     renderTrash(data?.trash ?? []);
     renderSlides(slides);
@@ -634,7 +649,7 @@ function renderSlides(slides) {
         const card = element("div", undefined, "slide-card");
         card.tabIndex = 0;
         card.setAttribute("role", "button");
-        card.draggable = true;
+        card.draggable = canEditProject();
         card.onclick = () => selectSlide(slide);
         card.onkeydown = (event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -670,11 +685,14 @@ function renderSlides(slides) {
             }
             card.append(meta);
         }
-        card.title = "第 " + (index + 1) + " 页 · " + caption + "（可拖动调整顺序，也可拖入素材）";
-        bindDrag(card, slide, index);
+        card.title = "第 " + (index + 1) + " 页 · " + caption;
+        if (canEditProject()) {
+            card.title += "（可拖动调整顺序，也可拖入素材）";
+            bindDrag(card, slide, index);
+        }
         list.append(card);
     }
-    if (state.data) {
+    if (state.data && canEditProject()) {
         list.append(button("新建页", () => addSlide(), "add-slide-tile", false, "plus"));
     }
 }
@@ -765,8 +783,8 @@ function renderStage(slide, index, count, viewed) {
     if (!slide) {
         const empty = element("div", undefined, "empty-content");
         if (state.data) {
-            empty.append(emptyIcon("slides"), element("h2", "新建第一页"),
-                button("新建页", () => addSlide(), "primary", false, "plus"));
+            empty.append(emptyIcon("slides"), element("h2", canEditProject() ? "新建第一页" : "项目还没有页面"));
+            if (canEditProject()) empty.append(button("新建页", () => addSlide(), "primary", false, "plus"));
         } else {
             empty.append(element("p", "正在加载…", "muted"));
         }
@@ -792,11 +810,14 @@ function renderStage(slide, index, count, viewed) {
     actions.append(toolbar);
     const title = element("div", undefined, "page-title");
     title.append(element("span", (index + 1) + " / " + count, "page-number"), element("h1", "第 " + (index + 1) + " 页"));
-    header.append(title, actions);
+    header.append(title);
+    if (canEditProject()) header.append(actions);
+    else header.append(element("span", "仅查看", "muted"));
     if (!viewed) {
         const empty = element("div", undefined, "empty-content");
         empty.append(emptyIcon("image"), element("h2", "还没有图片"),
-            element("p", "在右侧写下这页的文字，点「生成图片」，或上传一张图片。", "empty-summary"));
+            element("p", canEditProject() ? "在右侧写下这页的文字，点「生成图片」，或上传一张图片。"
+                : "项目成员还未为这一页添加图片。", "empty-summary"));
         preview.append(empty);
         return;
     }
@@ -821,6 +842,10 @@ function renderEditor(editor, slide, viewed) {
         const cost = element("span", job.model + " · " + jobCost(job), "job-cost");
         cost.title = "模型 " + job.model + "，" + jobCost(job);
         bar.append(cost);
+    }
+    if (!canEditProject()) {
+        editor.append(bar);
+        return;
     }
     bar.append(adopt);
 
@@ -884,6 +909,9 @@ function renderText(slide) {
     }
     // 页面要求在别处更新时同步到表单；本地有未保存或保存中的文字时不覆盖
     const form = $("text-form");
+    for (const control of form.querySelectorAll("input, textarea, select, button")) {
+        control.disabled = !canEditProject();
+    }
     const changedSlide = Number(form.dataset.slide) !== slide.id;
     const revision = slide.requirements_revision;
     if (changedSlide || (!state.textDirty && state.pendingSaves === 0 && Number(form.dataset.revision) !== revision)) {
@@ -904,7 +932,7 @@ function renderGallery(slide, nodes, jobs) {
     const list = $("gallery");
     list.replaceChildren();
     $("version-count").textContent = nodes.length ? String(nodes.length) : "";
-    $("upload-button").disabled = !slide;
+    $("upload-button").disabled = !slide || !canEditProject();
     if (!slide) {
         return;
     }
@@ -921,7 +949,7 @@ function renderGallery(slide, nodes, jobs) {
             box.append(message, button("重试", () => act(async () => {
                 const result = await api("/slides/" + slide.id + "/retry", "POST", { job: job.id });
                 watchJobs([result.id]);
-            }), "", false, "retry"));
+            }), "", !canEditProject(), "retry"));
         } else {
             box.append(element("span", job.parent_node_id === null ? "生成中" : "修改中", "status running"));
         }
@@ -968,7 +996,7 @@ function renderExports(exports, slides) {
     const list = $("export-list");
     list.replaceChildren();
     const missing = slides.flatMap((slide, index) => slide.selected_node_id === null ? [index + 1] : []);
-    const disabled = slides.length === 0 || missing.length > 0;
+    const disabled = !canEditProject() || slides.length === 0 || missing.length > 0;
     $("export-pptx").disabled = disabled;
     $("export-pdf").disabled = disabled;
     if (slides.length === 0) {
@@ -1307,7 +1335,7 @@ function renderBatch(data) {
                     batch.jobs = batch.jobs.map((id) => id === job.id ? result.id : id);
                     watchJobs([result.id]);
                 }
-            }), "ghost small", false, "retry"));
+            }), "ghost small", !canEditProject(), "retry"));
         box.append(row);
     }
 }
@@ -1395,6 +1423,11 @@ async function loadCleanup() {
     state.cleanupKey = deck + ":" + exports.filter((item) => item.status === "succeeded").length;
     action.disabled = true;
     action.dataset.token = "";
+    action.hidden = state.data?.access !== "owner";
+    if (action.hidden) {
+        summary.textContent = "";
+        return;
+    }
     if (!exports.some((item) => item.status === "succeeded")) {
         summary.textContent = "成功导出一次后，可以删除没被采用、也没进过导出的旧图片。";
         return;
@@ -1435,11 +1468,11 @@ state.count = readStoredCount("slidebranch-count");
 state.batchCount = readStoredCount("slidebranch-batch-count");
 setCount(state.count);
 
-if (!location.hash.startsWith("#/deck/")) {
-    history.replaceState(null, "", "#/");
-} else {
+if (location.hash.startsWith("#/deck/")) {
     // 直接打开项目链接时不经过首页，单独取一次绘图模式
     void api("/decks").then(updateMode).catch(() => {});
+} else if (!location.hash.startsWith("#/invite/")) {
+    history.replaceState(null, "", "#/");
 }
 route();
 let lastPoll = 0;

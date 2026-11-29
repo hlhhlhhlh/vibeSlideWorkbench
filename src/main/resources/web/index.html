@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/app.css">
     <script src="/theme.js"></script>
     <script src="/app.js" defer></script>
+    <script src="/accounts.js" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -30,6 +31,8 @@
         <span id="mode" class="mode"></span>
         <button id="settings-button" class="ghost" type="button" aria-label="本机设置" title="本机设置"><span data-icon="settings"></span><span class="label">设置</span></button>
         <button id="theme-button" class="ghost theme-button" type="button"><span data-icon="theme"></span><span id="theme-label" class="label"></span></button>
+        <button id="account-button" type="button" class="ghost">账号</button>
+        <button id="members-button" type="button" class="ghost deck-only" hidden>邀请协作</button>
         <button id="exports-button" class="primary deck-only" disabled><span data-icon="download"></span><span class="label">导出</span></button>
     </header>
     <main id="home" class="home" hidden>
@@ -269,5 +272,57 @@
         </form>
     </dialog>
     <div id="toast" role="status" hidden></div>
+    <dialog id="account-dialog">
+        <div class="dialog-header">
+            <h2>工作区账号</h2>
+            <button type="button" class="icon" data-close="account-dialog" aria-label="关闭"><span data-icon="close"></span></button>
+        </div>
+        <p id="account-status" role="status" class="muted"></p>
+        <form id="account-form" class="settings-form">
+            <label for="account-name">用户名</label>
+            <input id="account-name" maxlength="32" autocomplete="username" required>
+            <label for="account-password">密码</label>
+            <input id="account-password" type="password" autocomplete="current-password" maxlength="128"
+                   aria-describedby="account-password-help" required>
+            <small id="account-password-help" class="muted">注册密码请避开用户名、常见密码和简单重复。</small>
+            <div class="account-actions">
+                <button class="primary" type="submit" value="login">登录</button>
+                <button class="ghost" type="submit" value="register">注册并登录</button>
+            </div>
+        </form>
+        <button id="account-logout" type="button" class="ghost" hidden>退出登录</button>
+    </dialog>
+
+    <dialog id="members-dialog">
+        <div class="dialog-header">
+            <h2>邀请协作</h2>
+            <button type="button" class="icon" data-close="members-dialog" aria-label="关闭"><span data-icon="close"></span></button>
+        </div>
+        <form id="invite-form" class="settings-form">
+            <label for="invite-permission">通过链接加入后</label>
+            <select id="invite-permission"><option value="editor">可编辑</option><option value="viewer">仅查看</option></select>
+            <div class="account-actions">
+                <button id="invite-generate" class="primary" type="submit">生成邀请链接</button>
+                <button id="invite-revoke" class="ghost" type="button" hidden>撤销当前链接</button>
+            </div>
+            <p id="invite-status" class="muted" role="status"></p>
+            <div id="invite-link-group" hidden>
+                <label for="invite-url">邀请链接</label>
+                <div class="invite-link-row">
+                    <input id="invite-url" readonly>
+                    <button id="invite-copy" class="ghost" type="button">复制链接</button>
+                </div>
+            </div>
+        </form>
+        <h3 class="subheading">项目成员</h3>
+        <div id="members-list"></div>
+        <form id="members-form" class="settings-form">
+            <label for="member-name">已注册的用户名</label>
+            <input id="member-name" maxlength="32" required>
+            <label for="member-permission">项目权限</label>
+            <select id="member-permission"><option value="viewer">仅查看</option><option value="editor">可编辑</option></select>
+            <div class="account-actions"><button type="submit" class="primary">保存权限</button></div>
+        </form>
+    </dialog>
 </body>
 </html>

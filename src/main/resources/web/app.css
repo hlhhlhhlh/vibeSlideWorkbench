@@ -1842,6 +1842,15 @@ button.count-option[aria-pressed="true"]:hover:not(:disabled) {
     display: none;
 }
 
+/* ---------- 账号与项目共享 ---------- */
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.member-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-block: 6px; }
+#invite-form { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.invite-link-row { display: flex; gap: 8px; margin-top: 4px; align-items: stretch; }
+.invite-link-row input { flex: 1; min-width: 0; }
+#invite-status { margin: 0; }
+body[data-account-required="true"] .home-actions { display: none; }
+
 /* ---------- 导出对话框：释放空间 ---------- */
 .cleanup-row {
     display: flex;
