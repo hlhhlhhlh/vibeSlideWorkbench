@@ -610,6 +610,7 @@ function render() {
     }
     $("add-slide").disabled = !data || !editing;
     $("exports-button").disabled = !data;
+    $("history-button").disabled = !data;
     $("style-button").disabled = !data || !editing;
     $("trash-button").disabled = !data || !editing;
     if (!editing) $("generate-all").disabled = true;

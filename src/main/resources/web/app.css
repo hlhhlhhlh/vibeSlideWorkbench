@@ -1131,6 +1131,109 @@ dialog::backdrop {
     color: var(--success);
 }
 
+#history-dialog {
+    width: min(920px, calc(100% - 32px));
+}
+.history-workspace {
+    display: grid;
+    grid-template-columns: minmax(170px, 1fr) minmax(0, 2.4fr);
+    gap: 20px;
+}
+.history-sidebar {
+    min-width: 0;
+    padding-inline-end: 14px;
+    border-inline-end: 1px solid var(--line);
+}
+.history-list, .history-details, .history-snapshot {
+    display: grid;
+    gap: 8px;
+}
+.history-list {
+    max-height: 55dvh;
+    overflow-y: auto;
+}
+.history-version {
+    display: grid;
+    justify-items: start;
+    width: 100%;
+    text-align: start;
+    padding: 8px 10px;
+    gap: 3px;
+    overflow-wrap: anywhere;
+}
+.history-version[aria-pressed="true"] {
+    border-color: var(--accent);
+}
+.history-version small {
+    font-size: 11px;
+}
+.history-actions, .history-compare-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.history-compare-field select {
+    min-width: 0;
+    max-width: 100%;
+}
+.history-detail-heading h3, .history-detail-heading p, .history-snapshot h4 {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.history-comparison, .history-page {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.history-changes {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding-inline-start: 19px;
+    overflow-wrap: anywhere;
+}
+.history-page summary {
+    cursor: pointer;
+    color: var(--accent);
+    overflow-wrap: anywhere;
+}
+.history-page-image {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    margin: 8px 0;
+}
+.history-page-image img {
+    display: block;
+    max-width: 100%;
+    max-height: 180px;
+}
+.history-page-text, .history-project-style {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 1120px) {
+    #history-button .label,
+    #style-button .label,
+    #library-button .label {
+        display: none;
+    }
+}
+@media (max-width: 620px) {
+    .history-workspace {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+    .history-sidebar {
+        padding-inline-end: 0;
+        border-inline-end: 0;
+    }
+    .history-list {
+        max-height: 24dvh;
+    }
+}
+
 /* ---------- 提示 ---------- */
 #toast {
     position: fixed;

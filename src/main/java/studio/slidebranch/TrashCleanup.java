@@ -65,6 +65,7 @@ final class TrashCleanup {
                 DELETE FROM export_items WHERE export_id IN (
                     SELECT e.id FROM exports e JOIN decks d ON d.id=e.deck_id WHERE d.purged_at IS NOT NULL)
                 """);
+        db.execute("DELETE FROM deck_versions WHERE deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)");
         markUnreferencedImages();
     }
 
@@ -107,7 +108,7 @@ final class TrashCleanup {
                 """);
     }
 
-    private void markUnreferencedImages() throws SQLException {
+    void markUnreferencedImages() throws SQLException {
         db.execute("""
                 UPDATE assets AS a SET purged_at=CURRENT_TIMESTAMP, file_deleted_at=NULL
                 WHERE a.purged_at IS NULL
@@ -116,6 +117,7 @@ final class TrashCleanup {
                     AND NOT EXISTS (SELECT 1 FROM library_items l WHERE l.asset_id=a.id AND l.deleted_at IS NULL)
                     AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN export_items i ON i.node_id=n.id
                         WHERE n.asset_id=a.id)
+                    AND NOT EXISTS (SELECT 1 FROM deck_version_slides v WHERE v.asset_id=a.id)
                     AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN generation_jobs j ON j.source_node_id=n.id
                         WHERE n.asset_id=a.id AND j.status IN ('queued','running'))
                 """);

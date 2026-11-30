@@ -1,0 +1,174 @@
+package studio.slidebranch;
+
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import static studio.slidebranch.Database.number;
+
+final class ProjectHistory {
+    private static final String LIVE_PAGES = """
+            SELECT s.id AS source_slide_id, ROW_NUMBER() OVER (ORDER BY s.position) AS position,
+                s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id
+            FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
+            WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
+            """;
+    private static final String VERSION_DETAILS = """
+            SELECT v.*, COALESCE(u.username,'本机使用者') AS author
+            FROM deck_versions v LEFT JOIN users u ON u.id=v.created_by
+            """;
+    private static final List<String> PAGE_FIELDS =
+            List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id");
+
+    private final Studio studio;
+    private final Database db;
+    private final Accounts accounts;
+    private final TrashCleanup cleanup;
+
+    private record PageChange(String kind, String title, Integer before, Integer after, List<String> fields) {}
+    private record Comparison(String target, boolean titleChanged, boolean styleChanged, List<PageChange> changes) {}
+
+    ProjectHistory(Studio studio, Accounts accounts, TrashCleanup cleanup) {
+        this.studio = studio;
+        db = studio.db;
+        this.accounts = accounts;
+        this.cleanup = cleanup;
+    }
+
+    List<Map<String, Object>> list(Accounts.User user, long deck) throws Exception {
+        return db.transaction(() -> {
+            requireProject(user, deck, Accounts.Access.VIEWER);
+            return db.rows("""
+                    SELECT v.id,v.name,v.created_at,COALESCE(u.username,'本机使用者') AS author,
+                        (SELECT COUNT(*) FROM deck_version_slides s WHERE s.version_id=v.id) AS page_count
+                    FROM deck_versions v LEFT JOIN users u ON u.id=v.created_by
+                    WHERE v.deck_id=? ORDER BY v.id DESC
+                    """, deck);
+        });
+    }
+
+    long save(Accounts.User user, long deck, String name) throws Exception {
+        return db.transaction(() -> {
+            var project = requireProject(user, deck, Accounts.Access.EDITOR);
+            long version = db.insert("""
+                    INSERT INTO deck_versions(deck_id,name,deck_title,deck_style,created_by) VALUES(?,?,?,?,?)
+                    """, deck, name, project.get("title"), project.get("style"), Accounts.id(user));
+            db.execute("""
+                    INSERT INTO deck_version_slides(version_id,source_slide_id,position,title,page_type,
+                        required_text,content,local_style,asset_id)
+                    SELECT ?,p.* FROM (
+                    """ + LIVE_PAGES + ") p", version, deck);
+            return version;
+        });
+    }
+
+    Map<String, Object> detail(Accounts.User user, long deck, long id, Long compareWith) throws Exception {
+        return db.transaction(() -> {
+            var project = requireProject(user, deck, Accounts.Access.VIEWER);
+            var saved = version(deck, id);
+            var pages = snapshotPages(id);
+            Comparison comparison;
+            if (compareWith == null) {
+                comparison = compare(saved, pages, "当前稿", project.get("title"), project.get("style"),
+                        db.rows(LIVE_PAGES, deck));
+            } else {
+                var other = version(deck, compareWith);
+                comparison = compare(saved, pages, (String) other.get("name"), other.get("deck_title"),
+                        other.get("deck_style"), snapshotPages(compareWith));
+            }
+            return Map.of("version", saved, "pages", pages, "comparison", comparison);
+        });
+    }
+
+    Map<String, Object> image(Accounts.User user, long deck, long version, long page) throws Exception {
+        return db.transaction(() -> {
+            requireProject(user, deck, Accounts.Access.VIEWER);
+            return db.one("""
+                    SELECT a.storage_key,a.mime_type FROM deck_version_slides p
+                    JOIN deck_versions v ON v.id=p.version_id JOIN assets a ON a.id=p.asset_id
+                    WHERE v.deck_id=? AND v.id=? AND p.source_slide_id=? AND a.purged_at IS NULL
+                    """, deck, version, page);
+        });
+    }
+
+    long copy(Accounts.User user, long deck, long id, String title) throws Exception {
+        return db.transaction(() -> {
+            requireProject(user, deck, Accounts.Access.EDITOR);
+            var saved = version(deck, id);
+            long copy = studio.createDeck(title, (String) saved.get("deck_style"), Accounts.id(user));
+            for (var page : snapshotPages(id)) {
+                copyPage(copy, page);
+            }
+            return copy;
+        });
+    }
+
+    void delete(Accounts.User user, long deck, long id) throws Exception {
+        db.transaction(() -> {
+            requireProject(user, deck, Accounts.Access.OWNER);
+            if (db.execute("DELETE FROM deck_versions WHERE deck_id=? AND id=?", deck, id) == 0) {
+                throw new Problem(404, "找不到这个项目版本。");
+            }
+            cleanup.markUnreferencedImages();
+            return null;
+        });
+    }
+
+    private Map<String, Object> requireProject(Accounts.User user, long deck, Accounts.Access minimum)
+            throws SQLException {
+        accounts.projectAccess(user, deck).require(minimum);
+        return db.one("SELECT title,style FROM decks WHERE id=? AND deleted_at IS NULL", deck);
+    }
+
+    private Map<String, Object> version(long deck, long id) throws SQLException {
+        return db.one(VERSION_DETAILS + " WHERE v.deck_id=? AND v.id=?", deck, id);
+    }
+
+    private List<Map<String, Object>> snapshotPages(long id) throws SQLException {
+        return db.rows("""
+                SELECT source_slide_id,position,title,page_type,required_text,content,local_style,asset_id
+                FROM deck_version_slides WHERE version_id=? ORDER BY position
+                """, id);
+    }
+
+    private void copyPage(long deck, Map<String, Object> page) throws Exception {
+        long id = db.insert("""
+                INSERT INTO slides(deck_id,position,title,page_type,required_text,content,local_style)
+                VALUES(?,?,?,?,?,?,?)
+                """, deck, page.get("position"), page.get("title"), page.get("page_type"),
+                page.get("required_text"), page.get("content"), page.get("local_style"));
+        if (page.get("asset_id") instanceof Number asset) {
+            studio.select(id, studio.addRestoredImage(id, asset.longValue()));
+        }
+    }
+
+    private static Comparison compare(Map<String, Object> saved, List<Map<String, Object>> before,
+            String target, Object targetTitle, Object targetStyle, List<Map<String, Object>> after) {
+        var oldPages = new LinkedHashMap<Long, Map<String, Object>>();
+        before.forEach(page -> oldPages.put(number(page, "source_slide_id"), page));
+        var changes = new ArrayList<PageChange>();
+        for (var page : after) {
+            var previous = oldPages.remove(number(page, "source_slide_id"));
+            int position = position(page);
+            if (previous == null) {
+                changes.add(new PageChange("added", (String) page.get("title"), null, position, List.of()));
+            } else {
+                var fields = PAGE_FIELDS.stream().filter(key -> !Objects.equals(previous.get(key), page.get(key))).toList();
+                if (!fields.isEmpty()) {
+                    changes.add(new PageChange("changed", (String) page.get("title"), position(previous), position, fields));
+                }
+            }
+        }
+        for (var page : oldPages.values()) {
+            changes.add(new PageChange("removed", (String) page.get("title"), position(page), null, List.of()));
+        }
+        return new Comparison(target, !Objects.equals(saved.get("deck_title"), targetTitle),
+                !Objects.equals(saved.get("deck_style"), targetStyle), changes);
+    }
+
+    private static int position(Map<String, Object> page) {
+        return Math.toIntExact(number(page, "position"));
+    }
+}

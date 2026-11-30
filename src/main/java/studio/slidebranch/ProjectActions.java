@@ -92,10 +92,14 @@ final class ProjectActions {
         return db.transaction(() -> {
             long imageBytes = 0;
             for (var asset : db.rows("""
-                    SELECT DISTINCT a.id,a.storage_key FROM assets a JOIN image_nodes n ON n.asset_id=a.id
-                    JOIN slides s ON s.id=n.slide_id WHERE s.deck_id=? AND a.purged_at IS NULL
-                        AND (n.cleared_at IS NULL OR EXISTS (SELECT 1 FROM export_items i WHERE i.node_id=n.id))
-                    """, deck)) {
+                    SELECT a.storage_key FROM assets a JOIN (
+                        SELECT n.asset_id FROM image_nodes n JOIN slides s ON s.id=n.slide_id WHERE s.deck_id=?
+                            AND (n.cleared_at IS NULL OR EXISTS (SELECT 1 FROM export_items i WHERE i.node_id=n.id))
+                        UNION
+                        SELECT s.asset_id FROM deck_version_slides s JOIN deck_versions v ON v.id=s.version_id
+                        WHERE v.deck_id=? AND s.asset_id IS NOT NULL
+                    ) used ON used.asset_id=a.id WHERE a.purged_at IS NULL
+                    """, deck, deck)) {
                 var path = studio.assets.resolve((String) asset.get("storage_key"));
                 if (Files.isRegularFile(path)) {
                     imageBytes += Files.size(path);

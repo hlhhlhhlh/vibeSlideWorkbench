@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
-    private static final int SCHEMA_VERSION = 8;
+    private static final int SCHEMA_VERSION = 9;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -84,11 +84,14 @@ final class Database implements AutoCloseable {
         if (version < 7) {
             migrate(statement, "/invitations.sql");
         }
-        migrate(statement, "/trash.sql");
-        // Existing trash receives a full recovery window after upgrading.
-        String deadline = "datetime('now', '" + Trash.RETENTION_MODIFIER + "')";
-        statement.execute("UPDATE decks SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
-        statement.execute("UPDATE slides SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
+        if (version < 8) {
+            migrate(statement, "/trash.sql");
+            // Existing trash receives a full recovery window after upgrading.
+            String deadline = "datetime('now', '" + Trash.RETENTION_MODIFIER + "')";
+            statement.execute("UPDATE decks SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
+            statement.execute("UPDATE slides SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
+        }
+        migrate(statement, "/project_history.sql");
     }
 
     private static void migrate(Statement statement, String resource) throws SQLException, IOException {

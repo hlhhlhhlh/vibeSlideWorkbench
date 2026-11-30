@@ -14,6 +14,7 @@
     <script src="/trash.js" defer></script>
     <script src="/trash-preview.js" defer></script>
     <script src="/trash-candidate.js" defer></script>
+    <script src="/history.js" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -36,6 +37,7 @@
         <button id="theme-button" class="ghost theme-button" type="button"><span data-icon="theme"></span><span id="theme-label" class="label"></span></button>
         <button id="account-button" type="button" class="ghost">账号</button>
         <button id="members-button" type="button" class="ghost deck-only" hidden>邀请协作</button>
+        <button id="history-button" type="button" class="ghost deck-only" disabled aria-label="项目历史" title="项目历史"><span data-icon="restore"></span><span class="label">项目历史</span></button>
         <button id="exports-button" class="primary deck-only" disabled><span data-icon="download"></span><span class="label">导出</span></button>
     </header>
     <main id="home" class="home" hidden>
@@ -272,6 +274,20 @@
                 <button id="trash-candidate-submit" type="submit" class="primary" disabled>恢复到所选页面</button>
             </div>
         </form>
+    </dialog>
+    <dialog id="history-dialog" aria-labelledby="history-heading">
+        <div class="dialog-header">
+            <h2 id="history-heading">项目历史</h2>
+            <button type="button" class="icon" data-close="history-dialog" aria-label="关闭项目历史"><span data-icon="close"></span></button>
+        </div>
+        <div class="history-workspace">
+            <div class="history-sidebar">
+                <button id="history-save" type="button" class="primary">保存当前版本</button>
+                <p id="history-status" role="status" class="muted"></p>
+                <div id="history-list" class="history-list" aria-label="已保存版本"></div>
+            </div>
+            <div id="history-details" class="history-details"></div>
+        </div>
     </dialog>
     <dialog id="name-dialog">
         <form id="name-form">
