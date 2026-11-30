@@ -10,6 +10,7 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
 public final class DesktopLauncher {
@@ -20,8 +21,9 @@ public final class DesktopLauncher {
             Path defaultData = Path.of(System.getenv("LOCALAPPDATA"), "SlideBranch", "data");
             Path data = Path.of(Images.environment("SLIDEBRANCH_DATA", defaultData.toString()));
             int port = Integer.parseInt(Images.environment("SLIDEBRANCH_PORT", "0"));
-            int boundPort = Main.start(Files.createDirectories(data.toAbsolutePath()), port);
-            URI address = URI.create("http://127.0.0.1:" + boundPort + "/");
+            var binding = NetworkBinding.fromEnvironment();
+            int boundPort = Main.start(Files.createDirectories(data.toAbsolutePath()), port, binding);
+            URI address = binding.url(boundPort);
             SwingUtilities.invokeLater(() -> showWindow(address));
         } catch (Exception failure) {
             JOptionPane.showMessageDialog(null, failure.getMessage(), "SlideBranch 启动失败", JOptionPane.ERROR_MESSAGE);
@@ -42,7 +44,10 @@ public final class DesktopLauncher {
         JButton exit = new JButton("退出");
         exit.addActionListener(event -> System.exit(0));
         JPanel panel = new JPanel(new FlowLayout(FlowLayout.CENTER, 16, 16));
-        panel.add(new JLabel("工作台已启动"));
+        panel.add(new JLabel("工作台地址"));
+        var addressField = new JTextField(address.toString(), 25);
+        addressField.setEditable(false);
+        panel.add(addressField);
         panel.add(open);
         panel.add(exit);
         window.setContentPane(panel);

@@ -9,6 +9,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -19,25 +20,36 @@ import java.util.Map;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.sql.SQLException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import static studio.slidebranch.Database.number;
 
 public final class Main {
     private static final Gson JSON = new GsonBuilder().serializeNulls().create();
     private final Studio studio;
+    private final Accounts accounts;
+    private final Invitations invitations;
+    private final Executor requests;
+    private URI shareAddress;
+    private HttpServer sharingServer;
 
-    private Main(Studio studio) {
+    private Main(Studio studio, Executor requests) {
         this.studio = studio;
+        this.requests = requests;
+        invitations = new Invitations(studio.db);
+        accounts = new Accounts(studio.db, invitations);
     }
 
     public static void main(String[] args) throws Exception {
         System.setProperty("java.awt.headless", "true");
         Path dir = Files.createDirectories(Path.of(Images.environment("SLIDEBRANCH_DATA", "data")).toAbsolutePath());
         int port = Integer.parseInt(Images.environment("SLIDEBRANCH_PORT", "8080"));
-        start(dir, port);
+        start(dir, port, NetworkBinding.fromEnvironment());
     }
 
-    static int start(Path dir, int port) throws Exception {
+    static int start(Path dir, int port, NetworkBinding binding) throws Exception {
         var lockFile = FileChannel.open(dir.resolve("instance.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         var lock = lockFile.tryLock();
         if (lock == null) {
@@ -45,18 +57,28 @@ public final class Main {
             throw new IllegalStateException("此数据目录已有运行中的应用。");
         }
         var db = new Database(dir.resolve("slidebranch.db"));
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 32);
         var studio = new Studio(db, dir);
-        var main = new Main(studio);
+        var requests = Executors.newVirtualThreadPerTaskExecutor();
+        var main = new Main(studio, requests);
+        if (binding.isLan() && !main.accounts.enabled()) {
+            requests.shutdownNow();
+            db.close();
+            lock.release();
+            lockFile.close();
+            throw new IllegalStateException("请先用本机模式注册首个账号，再启动局域网协作。");
+        }
+        var server = HttpServer.create(new InetSocketAddress(binding.address(), port), 32);
         var workers = Executors.newScheduledThreadPool(2);
         var generations = new GenerationQueue(studio);
-        var requests = Executors.newVirtualThreadPerTaskExecutor();
-        server.createContext("/", main::handle);
-        server.setExecutor(requests);
+        if (binding.isLan()) {
+            main.shareAddress = binding.url(server.getAddress().getPort());
+        }
+        main.attach(server, binding);
         workers.scheduleWithFixedDelay(() -> run(generations::dispatch), 0, 350, TimeUnit.MILLISECONDS);
         workers.scheduleWithFixedDelay(() -> run(studio::runExport), 0, 350, TimeUnit.MILLISECONDS);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.stop(0);
+            main.stopSharing();
             workers.shutdownNow();
             requests.shutdownNow();
             run(() -> {
@@ -67,7 +89,9 @@ public final class Main {
             });
         }));
         server.start();
-        System.out.println("SlideBranch http://127.0.0.1:" + server.getAddress().getPort() + " [" + studio.images.provider() + "]");
+        String address = binding.url(server.getAddress().getPort()).toString();
+        System.out.println("SlideBranch " + address.substring(0, address.length() - 1)
+                + " [" + studio.images.provider() + "]");
         return server.getAddress().getPort();
     }
 
@@ -84,7 +108,35 @@ public final class Main {
         }
     }
 
-    private void handle(HttpExchange exchange) throws IOException {
+    private void attach(HttpServer server, NetworkBinding binding) {
+        server.createContext("/", exchange -> handle(exchange, binding));
+        server.setExecutor(requests);
+    }
+
+    private synchronized URI enableSharing() {
+        if (shareAddress != null) {
+            return shareAddress;
+        }
+        try {
+            var binding = NetworkBinding.automaticLan();
+            var listener = HttpServer.create(new InetSocketAddress(binding.address(), 0), 32);
+            attach(listener, binding);
+            listener.start();
+            sharingServer = listener;
+            shareAddress = binding.url(listener.getAddress().getPort());
+            return shareAddress;
+        } catch (IOException failure) {
+            throw new Problem(409, "无法开启局域网共享。请确认主机已连接 Wi-Fi 或以太网。");
+        }
+    }
+
+    private synchronized void stopSharing() {
+        if (sharingServer != null) {
+            sharingServer.stop(0);
+        }
+    }
+
+    private void handle(HttpExchange exchange, NetworkBinding binding) throws IOException {
         try {
             exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
             exchange.getResponseHeaders().set("Cache-Control", "no-store");
@@ -93,9 +145,8 @@ public final class Main {
                             + "font-src https://fonts.gstatic.com; img-src 'self' data:; "
                             + "object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
             String method = exchange.getRequestMethod();
-            String host = exchange.getRequestHeaders().getFirst("Host");
-            if (host == null || !host.matches("(127\\.0\\.0\\.1|localhost)(:[0-9]+)?")) {
-                throw new Problem(403, "仅支持本地访问。");
+            if (!binding.permits(exchange)) {
+                throw new Problem(403, "请使用工作台显示的访问地址。局域网模式仅接受同一子网的连接。");
             }
             if (!method.equals("GET") && !"1".equals(exchange.getRequestHeaders().getFirst("X-SlideBranch"))) {
                 throw new Problem(403, "请求缺少应用标识。");
@@ -120,49 +171,70 @@ public final class Main {
             staticFile(exchange, path);
             return;
         }
-        if (path.equals("/api/settings")) {
-            if (method.equals("GET")) {
-                json(exchange, 200, studio.settings.view());
-                return;
-            }
-            if (method.equals("POST")) {
-                var data = body(exchange);
-                String replacement = optionalText(data, "key");
-                boolean remove = data.has("removeKey") && data.get("removeKey").getAsBoolean();
-                synchronized (studio.settings) {
-                    int concurrency = studio.settings.generationConcurrency();
-                    if (data.has("generationConcurrency")) {
-                        var value = data.get("generationConcurrency");
-                        if (!value.isJsonPrimitive() || !value.getAsString().matches("[0-9]+")) {
-                            throw new Problem(400, "并发任务数须为非负整数，0 表示不限。");
-                        }
-                        concurrency = Integer.parseInt(value.getAsString());
-                    }
-                    studio.settings.save(field(data, "model", 100), field(data, "size", 20), replacement, remove, concurrency);
-                    studio.images = studio.settings.images();
-                    json(exchange, 200, Map.of("provider", studio.images.provider(), "model", studio.images.model()));
-                }
-                return;
-            }
+        if (path.equals("/api/account") || path.startsWith("/api/account/")) {
+            accountRoute(exchange, method, path);
+            return;
         }
+        var user = accounts.requireSessionIfEnabled(exchange);
+        if (path.equals("/api/settings")) {
+            settingsRoute(exchange, method, user);
+            return;
+        }
+        if (!collectionRoute(exchange, method, path, user)) {
+            resourceRoute(exchange, method, path, user);
+        }
+    }
+
+    private void settingsRoute(HttpExchange exchange, String method, Accounts.User user) throws Exception {
+        if (user != null && !user.workspaceAdmin()) {
+            throw new Problem(403, "只有工作区管理员可以管理本机设置。");
+        }
+        if (method.equals("GET")) {
+            json(exchange, 200, studio.settings.view());
+            return;
+        }
+        if (method.equals("POST")) {
+            var data = body(exchange);
+            String replacement = optionalText(data, "key");
+            boolean remove = data.has("removeKey") && data.get("removeKey").getAsBoolean();
+            synchronized (studio.settings) {
+                int concurrency = studio.settings.generationConcurrency();
+                if (data.has("generationConcurrency")) {
+                    var value = data.get("generationConcurrency");
+                    if (!value.isJsonPrimitive() || !value.getAsString().matches("[0-9]+")) {
+                        throw new Problem(400, "并发任务数须为非负整数，0 表示不限。");
+                    }
+                    concurrency = Integer.parseInt(value.getAsString());
+                }
+                studio.settings.save(field(data, "model", 100), field(data, "size", 20), replacement, remove, concurrency);
+                studio.images = studio.settings.images();
+                json(exchange, 200, Map.of("provider", studio.images.provider(), "model", studio.images.model()));
+            }
+            return;
+        }
+        throw new Problem(404, "地址不存在。");
+    }
+
+    private boolean collectionRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+            throws Exception {
         if (method.equals("POST") && path.equals("/api/decks/import")) {
             var input = JsonParser.parseString(new String(read(exchange, 8 * 1024 * 1024), StandardCharsets.UTF_8));
             if (!input.isJsonObject()) {
                 throw new Problem(400, "文稿须为 JSON 对象。");
             }
-            created(exchange, new ProjectActions(studio).importDeck(input.getAsJsonObject()));
-            return;
+            created(exchange, new ProjectActions(studio).importDeck(input.getAsJsonObject(), Accounts.id(user)));
+            return true;
         }
         if (path.equals("/api/decks")) {
             if (method.equals("GET")) {
-                json(exchange, 200, Map.of("decks", studio.decks(),
+                json(exchange, 200, Map.of("decks", studio.decks(Accounts.id(user)),
                         "provider", studio.images.provider(), "model", studio.images.model()));
-                return;
+                return true;
             }
             if (method.equals("POST")) {
                 String title = field(body(exchange), "title", 100);
-                created(exchange, studio.db.insert("INSERT INTO decks(title) VALUES(?)", title));
-                return;
+                created(exchange, studio.createDeck(title, "", Accounts.id(user)));
+                return true;
             }
         }
         if (method.equals("GET") && path.equals("/api/library")) {
@@ -173,15 +245,20 @@ public final class Main {
                 throw new Problem(400, "筛选条件过长。");
             }
             json(exchange, 200, Map.of("items", studio.library(query, tag)));
-            return;
+            return true;
         }
         if (method.equals("POST") && path.equals("/api/library/upload")) {
             var parameters = queryParameters(exchange);
             String name = queryValue(parameters, "name", "未命名素材");
             var tags = parameters.getOrDefault("tag", List.of());
             created(exchange, studio.uploadLibrary(read(exchange, Images.MAX_BYTES), name, tags));
-            return;
+            return true;
         }
+        return false;
+    }
+
+    private void resourceRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+            throws Exception {
         String[] parts = path.split("/");
         if (parts.length < 4 || parts.length > 5 || !parts[1].equals("api")) {
             throw new Problem(404, "地址不存在。");
@@ -193,101 +270,17 @@ public final class Main {
             action = parts[4];
         }
         if (resource.equals("library")) {
-            if (method.equals("GET") && action.equals("image")) {
-                var asset = studio.libraryAsset(id);
-                file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));
-                return;
-            }
-            if (action.isEmpty()) {
-                if (method.equals("GET")) {
-                    json(exchange, 200, studio.libraryItem(id));
-                    return;
-                }
-                if (method.equals("PATCH")) {
-                    var data = body(exchange);
-                    String name = null;
-                    List<String> tags = null;
-                    if (data.has("name")) {
-                        name = field(data, "name", 100);
-                    }
-                    if (data.has("tags")) {
-                        tags = tags(data);
-                    }
-                    studio.updateLibrary(id, name, tags);
-                    json(exchange, 200, studio.libraryItem(id));
-                    return;
-                }
-                if (method.equals("DELETE")) {
-                    studio.deleteLibrary(id);
-                    json(exchange, 200, Map.of("ok", true));
-                    return;
-                }
-            }
-            throw new Problem(404, "地址不存在。");
-        }
-        if (method.equals("GET") && resource.equals("decks") && action.equals("cleanup")) {
-            json(exchange, 200, new ProjectActions(studio).previewCleanup(id));
+            libraryItemRoute(exchange, method, id, action);
             return;
         }
-        if (method.equals("GET") && resource.equals("decks") && action.equals("costs")) {
-            json(exchange, 200, studio.costs(id));
+
+        var access = authorizeProject(user, resource, id, method, action);
+        if (resource.equals("decks")) {
+            deckRoute(exchange, method, id, action, access, user);
             return;
         }
         if (method.equals("GET") && action.isEmpty()) {
-            switch (resource) {
-                case "decks" -> json(exchange, 200, studio.deck(id));
-                case "jobs" -> json(exchange, 200, studio.job(id));
-                case "nodes" -> {
-                    var asset = studio.nodeAsset(id);
-                    exchange.getResponseHeaders().set("Cache-Control", "private, max-age=31536000, immutable");
-                    file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));
-                }
-                case "exports" -> {
-                    var export = studio.db.one("SELECT * FROM exports WHERE id=? AND status='succeeded'", id);
-                    String format = (String) export.get("format");
-                    String type = "application/pdf";
-                    if (format.equals("pptx")) {
-                        type = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-                    }
-                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"deck-" + id + "." + format + "\"");
-                    file(exchange, studio.exportFile(id, format), type);
-                }
-                default -> throw new Problem(404, "地址不存在。");
-            }
-            return;
-        }
-        if (method.equals("DELETE") && resource.equals("decks") && action.isEmpty()) {
-            studio.deleteDeck(id);
-            json(exchange, 200, Map.of("ok", true));
-            return;
-        }
-        if (method.equals("POST") && resource.equals("decks")) {
-            JsonObject data = body(exchange);
-            switch (action) {
-                case "cleanup" -> {
-                    String token = null;
-                    if (data.has("token")) {
-                        token = optionalText(data, "token");
-                    }
-                    json(exchange, 200, new ProjectActions(studio).cleanup(id, token));
-                }
-                case "generate" -> json(exchange, 201, Map.of("jobs", new ProjectActions(studio).generateDeck(id, count(data))));
-                case "style" -> {
-                    if (studio.db.execute("UPDATE decks SET style=? WHERE id=?", optionalText(data,"style"), id) == 0) {
-                        throw new Problem(404, "演示稿不存在。");
-                    }
-                    json(exchange, 200, Map.of("ok",true));
-                }
-                case "slides" -> {
-                    String title = "";
-                    if (data.has("title")) {
-                        title = field(data, "title", 100);
-                    }
-                    created(exchange, studio.addSlide(id, title, optionalId(data, "after")));
-                }
-                case "exports" -> created(exchange, studio.enqueueExport(id, field(data, "format", 10)));
-                default -> throw new Problem(404, "地址不存在。");
-            }
+            readProjectResource(exchange, resource, id);
             return;
         }
         if (resource.equals("slides")) {
@@ -306,20 +299,238 @@ public final class Main {
         throw new Problem(404, "地址不存在。");
     }
 
+    private void libraryItemRoute(HttpExchange exchange, String method, long id, String action) throws Exception {
+        if (method.equals("GET") && action.equals("image")) {
+            var asset = studio.libraryAsset(id);
+            file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));
+            return;
+        }
+        if (action.isEmpty()) {
+            if (method.equals("GET")) {
+                json(exchange, 200, studio.libraryItem(id));
+                return;
+            }
+            if (method.equals("PATCH")) {
+                var data = body(exchange);
+                String name = null;
+                List<String> tags = null;
+                if (data.has("name")) {
+                    name = field(data, "name", 100);
+                }
+                if (data.has("tags")) {
+                    tags = tags(data);
+                }
+                studio.updateLibrary(id, name, tags);
+                json(exchange, 200, studio.libraryItem(id));
+                return;
+            }
+            if (method.equals("DELETE")) {
+                studio.deleteLibrary(id);
+                json(exchange, 200, Map.of("ok", true));
+                return;
+            }
+        }
+        throw new Problem(404, "地址不存在。");
+    }
+
+    private void deckRoute(HttpExchange exchange, String method, long id, String action, Accounts.Access access,
+            Accounts.User user) throws Exception {
+        if (action.equals("invitation")) {
+            invitationRoute(exchange, method, id, access, user);
+            return;
+        }
+        if (action.equals("members")) {
+            memberRoute(exchange, method, id, access, user);
+            return;
+        }
+        switch (method) {
+            case "GET" -> readDeck(exchange, id, action, access);
+            case "POST" -> postDeckAction(exchange, id, action);
+            case "DELETE" -> {
+                if (!action.isEmpty()) {
+                    throw new Problem(404, "地址不存在。");
+                }
+                studio.deleteDeck(id);
+                json(exchange, 200, Map.of("ok", true));
+            }
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private void invitationRoute(HttpExchange exchange, String method, long id, Accounts.Access access,
+            Accounts.User user) throws Exception {
+        if (user == null) {
+            throw new Problem(401, "请先登录以邀请成员。");
+        }
+        access.require(Accounts.Access.OWNER);
+        switch (method) {
+            case "GET" -> json(exchange, 200, invitations.status(id));
+            case "POST" -> {
+                String permission = field(body(exchange), "permission", 10);
+                if (!List.of("editor", "viewer").contains(permission)) {
+                    throw new Problem(400, "请选择有效的邀请权限。");
+                }
+                json(exchange, 201, invitations.issue(id, permission, enableSharing()));
+            }
+            case "DELETE" -> {
+                invitations.revoke(id);
+                json(exchange, 200, Map.of("ok", true));
+            }
+            default -> throw new Problem(405, "不支持此操作。");
+        }
+    }
+
+    private void memberRoute(HttpExchange exchange, String method, long id, Accounts.Access access,
+            Accounts.User user) throws Exception {
+        if (user == null) {
+            throw new Problem(403, "请先注册账号以启用共享。");
+        }
+        access.require(Accounts.Access.OWNER);
+        if (method.equals("GET")) {
+            json(exchange, 200, Map.of("members", accounts.members(id)));
+            return;
+        }
+        if (method.equals("POST")) {
+            var data = body(exchange);
+            accounts.changeMember(user, id, field(data, "username", 32), field(data, "permission", 10));
+            json(exchange, 200, Map.of("ok", true));
+            return;
+        }
+        throw new Problem(404, "地址不存在。");
+    }
+
+    private void readDeck(HttpExchange exchange, long id, String action, Accounts.Access access) throws Exception {
+        switch (action) {
+            case "" -> {
+                var deck = new LinkedHashMap<>(studio.deck(id));
+                deck.put("access", access.nameForApi());
+                json(exchange, 200, deck);
+            }
+            case "cleanup" -> json(exchange, 200, new ProjectActions(studio).previewCleanup(id));
+            case "costs" -> json(exchange, 200, studio.costs(id));
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private void readProjectResource(HttpExchange exchange, String resource, long id) throws Exception {
+        switch (resource) {
+            case "jobs" -> json(exchange, 200, studio.job(id));
+            case "nodes" -> {
+                var asset = studio.nodeAsset(id);
+                file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));
+            }
+            case "exports" -> {
+                var export = studio.db.one("SELECT * FROM exports WHERE id=? AND status='succeeded'", id);
+                String format = (String) export.get("format");
+                String type = "application/pdf";
+                if (format.equals("pptx")) {
+                    type = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+                }
+                exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"deck-" + id + "." + format + "\"");
+                file(exchange, studio.exportFile(id, format), type);
+            }
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private void postDeckAction(HttpExchange exchange, long id, String action) throws Exception {
+        JsonObject data = body(exchange);
+        switch (action) {
+            case "cleanup" -> {
+                String token = null;
+                if (data.has("token")) {
+                    token = optionalText(data, "token");
+                }
+                json(exchange, 200, new ProjectActions(studio).cleanup(id, token));
+            }
+            case "generate" -> json(exchange, 201, Map.of("jobs", new ProjectActions(studio).generateDeck(id, count(data))));
+            case "style" -> {
+                if (studio.db.execute("UPDATE decks SET style=? WHERE id=?", optionalText(data, "style"), id) == 0) {
+                    throw new Problem(404, "演示稿不存在。");
+                }
+                json(exchange, 200, Map.of("ok", true));
+            }
+            case "slides" -> {
+                String title = "";
+                if (data.has("title")) {
+                    title = field(data, "title", 100);
+                }
+                created(exchange, studio.addSlide(id, title, optionalId(data, "after")));
+            }
+            case "exports" -> created(exchange, studio.enqueueExport(id, field(data, "format", 10)));
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private Accounts.Access authorizeProject(Accounts.User user, String resource, long id, String method, String action)
+            throws SQLException {
+        Long deck = switch (resource) {
+            case "decks" -> id;
+            case "slides" -> number(studio.db.one("SELECT deck_id FROM slides WHERE id=?", id), "deck_id");
+            case "nodes" -> number(studio.db.one("""
+                    SELECT s.deck_id FROM image_nodes n JOIN slides s ON s.id=n.slide_id WHERE n.id=?
+                    """, id), "deck_id");
+            case "jobs" -> number(studio.db.one("""
+                    SELECT s.deck_id FROM generation_jobs j JOIN slides s ON s.id=j.slide_id WHERE j.id=?
+                    """, id), "deck_id");
+            case "exports" -> number(studio.db.one("SELECT deck_id FROM exports WHERE id=?", id), "deck_id");
+            default -> null;
+        };
+        if (deck == null) {
+            throw new Problem(404, "地址不存在。");
+        }
+        var access = accounts.projectAccess(user, deck);
+        if (!method.equals("GET")) {
+            boolean ownerOnly = resource.equals("decks")
+                    && (method.equals("DELETE") || action.equals("cleanup") || action.equals("members"));
+            access.require(ownerOnly ? Accounts.Access.OWNER : Accounts.Access.EDITOR);
+        }
+        return access;
+    }
+
+    private void accountRoute(HttpExchange exchange, String method, String path) throws Exception {
+        if (method.equals("GET") && path.equals("/api/account")) {
+            var result = new LinkedHashMap<String, Object>();
+            result.put("enabled", accounts.enabled());
+            result.put("user", accounts.current(exchange));
+            result.put("minimumPasswordLength", Accounts.MIN_PASSWORD_LENGTH);
+            json(exchange, 200, result);
+            return;
+        }
+        if (!method.equals("POST")) {
+            throw new Problem(404, "地址不存在。");
+        }
+        if (path.equals("/api/account/accept-invitation")) {
+            var user = accounts.requireSessionIfEnabled(exchange);
+            long deck = invitations.accept(user, field(body(exchange), "token", 80));
+            json(exchange, 200, Map.of("deck", deck));
+            return;
+        }
+        if (path.equals("/api/account/logout")) {
+            accounts.endSession(exchange);
+            json(exchange, 200, Map.of("ok", true));
+            return;
+        }
+        boolean register = path.equals("/api/account/register");
+        if (!register && !path.equals("/api/account/login")) {
+            throw new Problem(404, "地址不存在。");
+        }
+        var data = body(exchange);
+        String username = field(data, "username", 32);
+        var input = data.get("password");
+        if (input == null || !input.isJsonPrimitive() || !input.getAsJsonPrimitive().isString()
+                || input.getAsString().length() > 128) {
+            throw new Problem(400, "请填写有效密码。");
+        }
+        String password = input.getAsString();
+        var user = register ? accounts.register(username, password) : accounts.login(exchange, username, password);
+        accounts.startSession(exchange, user);
+        json(exchange, register ? 201 : 200, user);
+    }
+
     private void slideAction(HttpExchange exchange, long id, String action) throws Exception {
         if (action.equals("upload")) {
-            String header = exchange.getRequestHeaders().getFirst("X-Requirements-Revision");
-            if (header == null) {
-                header = exchange.getRequestHeaders().getFirst("X-Board-Id");
-            }
-            Long revision = null;
-            if (header != null) {
-                if (!header.matches("[1-9][0-9]*")) {
-                    throw new Problem(400, "页面要求版本无效。");
-                }
-                revision = Long.valueOf(header);
-            }
-            created(exchange, studio.upload(id, revision, read(exchange, Images.MAX_BYTES)));
+            uploadSlide(exchange, id);
             return;
         }
         JsonObject data = body(exchange);
@@ -375,6 +586,21 @@ public final class Main {
             }
             default -> throw new Problem(404, "地址不存在。");
         }
+    }
+
+    private void uploadSlide(HttpExchange exchange, long id) throws Exception {
+        String revisionHeader = exchange.getRequestHeaders().getFirst("X-Requirements-Revision");
+        if (revisionHeader == null) {
+            revisionHeader = exchange.getRequestHeaders().getFirst("X-Board-Id");
+        }
+        Long revision = null;
+        if (revisionHeader != null) {
+            if (!revisionHeader.matches("[1-9][0-9]*")) {
+                throw new Problem(400, "页面要求版本无效。");
+            }
+            revision = Long.valueOf(revisionHeader);
+        }
+        created(exchange, studio.upload(id, revision, read(exchange, Images.MAX_BYTES)));
     }
 
     private static int count(JsonObject data) {
@@ -520,7 +746,7 @@ public final class Main {
             case "/import-example.json" -> "application/json";
             case "/" -> "text/html";
             case "/app.css" -> "text/css";
-            case "/app.js", "/theme.js" -> "text/javascript";
+            case "/app.js", "/theme.js", "/accounts.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

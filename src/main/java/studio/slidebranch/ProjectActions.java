@@ -19,7 +19,7 @@ final class ProjectActions {
         db = studio.db;
     }
 
-    long importDeck(JsonObject input) throws Exception {
+    long importDeck(JsonObject input, Long owner) throws Exception {
         String title = text(input, "title", "", 100);
         String style = text(input, "style", "", 4000);
         if (title.isBlank() || !input.has("slides") || !input.get("slides").isJsonArray()
@@ -27,7 +27,7 @@ final class ProjectActions {
             throw new Problem(400, "请提供 title 和非空的 slides 数组。");
         }
         return db.transaction(() -> {
-            long deck = db.insert("INSERT INTO decks(title,style) VALUES(?,?)", title, style);
+            long deck = studio.createDeck(title, style, owner);
             int position = 0;
             for (var entry : input.getAsJsonArray("slides")) {
                 position++;
