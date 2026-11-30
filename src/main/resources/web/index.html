@@ -15,6 +15,8 @@
     <script src="/trash-preview.js" defer></script>
     <script src="/trash-candidate.js" defer></script>
     <script src="/history.js" defer></script>
+    <script src="/history-diff.js" defer></script>
+    <script src="/history-compare.js" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -38,6 +40,7 @@
         <button id="account-button" type="button" class="ghost">账号</button>
         <button id="members-button" type="button" class="ghost deck-only" hidden>邀请协作</button>
         <button id="history-button" type="button" class="ghost deck-only" disabled aria-label="项目历史" title="项目历史"><span data-icon="restore"></span><span class="label">项目历史</span></button>
+        <button id="history-save" type="button" class="primary deck-only" disabled aria-label="保存版本" title="保存版本"><span data-icon="check"></span><span class="label">保存版本</span></button>
         <button id="exports-button" class="primary deck-only" disabled><span data-icon="download"></span><span class="label">导出</span></button>
     </header>
     <main id="home" class="home" hidden>
@@ -157,6 +160,40 @@
                 <div id="gallery" class="gallery"></div>
             </section>
         </aside>
+    </main>
+    <main id="history-compare" class="compare-workspace" hidden>
+        <div class="compare-header">
+            <div>
+                <a class="ghost-link compare-back" id="compare-back" href="#/"><span aria-hidden="true">‹</span> 返回项目</a>
+                <h1 id="compare-title">版本对比</h1>
+                <p id="compare-version-label" class="muted"></p>
+            </div>
+            <div class="compare-actions">
+                <button id="compare-history" type="button" class="ghost">项目历史</button>
+                <button id="compare-copy" type="button" class="ghost" hidden>创建可编辑副本</button>
+                <button id="compare-delete" type="button" class="ghost danger" hidden>删除版本</button>
+            </div>
+        </div>
+        <p id="compare-status" class="muted" role="status"></p>
+        <div id="compare-workarea" class="compare-workarea" hidden>
+            <aside class="compare-sidebar" aria-label="页面变更">
+                <div class="compare-side-heading">
+                    <h2>页面变更</h2>
+                    <label class="compare-filter"><input id="compare-changed-only" type="checkbox"> 仅看变更</label>
+                </div>
+                <p id="compare-counts" class="muted" role="status"></p>
+                <div id="compare-pages" class="compare-pages"></div>
+            </aside>
+            <div class="compare-main">
+                <div class="compare-tools">
+                    <label for="compare-target">对比目标</label>
+                    <select id="compare-target"></select>
+                    <button id="compare-refresh" type="button" class="ghost">刷新对比</button>
+                </div>
+                <div id="compare-project-fields" class="compare-project-fields"></div>
+                <article id="compare-page-content" class="compare-page-content" aria-label="逐页对比"></article>
+            </div>
+        </div>
     </main>
     <dialog id="settings-dialog" aria-labelledby="settings-title">
         <form id="settings-form" class="settings-form">
@@ -280,14 +317,8 @@
             <h2 id="history-heading">项目历史</h2>
             <button type="button" class="icon" data-close="history-dialog" aria-label="关闭项目历史"><span data-icon="close"></span></button>
         </div>
-        <div class="history-workspace">
-            <div class="history-sidebar">
-                <button id="history-save" type="button" class="primary">保存当前版本</button>
-                <p id="history-status" role="status" class="muted"></p>
-                <div id="history-list" class="history-list" aria-label="已保存版本"></div>
-            </div>
-            <div id="history-details" class="history-details"></div>
-        </div>
+        <p id="history-status" role="status" class="muted"></p>
+        <div id="history-list" class="history-list" aria-label="已保存版本"></div>
     </dialog>
     <dialog id="name-dialog">
         <form id="name-form">

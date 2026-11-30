@@ -250,10 +250,18 @@ function showView(name) {
     document.body.dataset.view = name;
     $("home").hidden = name !== "home";
     $("workspace").hidden = name !== "deck";
+    $("history-compare").hidden = name !== "compare";
 }
 
-// 路由：#/ 为首页，#/deck/<id> 为项目工作台
 function route() {
+    const compare = location.hash.match(/^#\/deck\/([1-9][0-9]*)\/compare\/([1-9][0-9]*)$/);
+    if (compare) {
+        showView("compare");
+        clearDeckState();
+        void openHistoryComparison(Number(compare[1]), Number(compare[2]));
+        return;
+    }
+    if (document.body.dataset.view === "compare") closeHistoryComparison();
     const match = location.hash.match(/^#\/deck\/([1-9][0-9]*)$/);
     if (match) {
         showView("deck");
@@ -264,14 +272,18 @@ function route() {
         return;
     }
     showView("home");
+    clearDeckState();
+    document.title = "SlideBranch · 演示稿工作台";
+    void loadHome().catch((error) => toast(error.message));
+}
+
+function clearDeckState() {
     state.request++;
     state.deck = null;
     state.slide = null;
     state.data = null;
     state.serialized = "";
     render();
-    document.title = "SlideBranch · 演示稿工作台";
-    void loadHome().catch((error) => toast(error.message));
 }
 
 function updateMode(result) {
@@ -611,6 +623,8 @@ function render() {
     $("add-slide").disabled = !data || !editing;
     $("exports-button").disabled = !data;
     $("history-button").disabled = !data;
+    $("history-save").hidden = !data || !editing;
+    $("history-save").disabled = !data || !editing;
     $("style-button").disabled = !data || !editing;
     $("trash-button").disabled = !data || !editing;
     if (!editing) $("generate-all").disabled = true;
@@ -1407,7 +1421,7 @@ if (location.hash.startsWith("#/deck/")) {
 } else if (!location.hash.startsWith("#/invite/")) {
     history.replaceState(null, "", "#/");
 }
-route();
+window.addEventListener("DOMContentLoaded", route, { once: true });
 let lastPoll = 0;
 setInterval(() => {
     if (state.busy || state.dragging || state.libraryDrag || !state.data || document.hidden) {

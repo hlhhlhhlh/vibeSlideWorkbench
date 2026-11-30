@@ -11,7 +11,7 @@ import static studio.slidebranch.Database.number;
 final class ProjectHistory {
     private static final String LIVE_PAGES = """
             SELECT s.id AS source_slide_id, ROW_NUMBER() OVER (ORDER BY s.position) AS position,
-                s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id
+                s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id,s.selected_node_id AS node_id
             FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
             WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
             """;
@@ -27,7 +27,9 @@ final class ProjectHistory {
     private final Accounts accounts;
     private final TrashCleanup cleanup;
 
-    private record PageChange(String kind, String title, Integer before, Integer after, List<String> fields) {}
+    private record Project(String title, String style, Accounts.Access access) {}
+    private record Target(Long versionId, String name, String title, String style, List<Map<String, Object>> pages) {}
+    private record PageChange(long slideId, String kind, String title, Integer before, Integer after, List<String> fields) {}
     private record Comparison(String target, boolean titleChanged, boolean styleChanged, List<PageChange> changes) {}
 
     ProjectHistory(Studio studio, Accounts accounts, TrashCleanup cleanup) {
@@ -54,11 +56,11 @@ final class ProjectHistory {
             var project = requireProject(user, deck, Accounts.Access.EDITOR);
             long version = db.insert("""
                     INSERT INTO deck_versions(deck_id,name,deck_title,deck_style,created_by) VALUES(?,?,?,?,?)
-                    """, deck, name, project.get("title"), project.get("style"), Accounts.id(user));
+                    """, deck, name, project.title(), project.style(), Accounts.id(user));
             db.execute("""
                     INSERT INTO deck_version_slides(version_id,source_slide_id,position,title,page_type,
                         required_text,content,local_style,asset_id)
-                    SELECT ?,p.* FROM (
+                    SELECT ?,p.source_slide_id,p.position,p.title,p.page_type,p.required_text,p.content,p.local_style,p.asset_id FROM (
                     """ + LIVE_PAGES + ") p", version, deck);
             return version;
         });
@@ -69,17 +71,18 @@ final class ProjectHistory {
             var project = requireProject(user, deck, Accounts.Access.VIEWER);
             var saved = version(deck, id);
             var pages = snapshotPages(id);
-            Comparison comparison;
-            if (compareWith == null) {
-                comparison = compare(saved, pages, "当前稿", project.get("title"), project.get("style"),
-                        db.rows(LIVE_PAGES, deck));
-            } else {
-                var other = version(deck, compareWith);
-                comparison = compare(saved, pages, (String) other.get("name"), other.get("deck_title"),
-                        other.get("deck_style"), snapshotPages(compareWith));
-            }
-            return Map.of("version", saved, "pages", pages, "comparison", comparison);
+            var target = compareWith == null
+                    ? new Target(null, "当前稿", project.title(), project.style(), db.rows(LIVE_PAGES, deck))
+                    : comparisonTarget(deck, compareWith);
+            return Map.of("version", saved, "pages", pages, "target", target,
+                    "access", project.access().nameForApi(), "comparison", compare(saved, pages, target));
         });
+    }
+
+    private Target comparisonTarget(long deck, long id) throws SQLException {
+        var other = version(deck, id);
+        return new Target(id, (String) other.get("name"), (String) other.get("deck_title"),
+                (String) other.get("deck_style"), snapshotPages(id));
     }
 
     Map<String, Object> image(Accounts.User user, long deck, long version, long page) throws Exception {
@@ -116,10 +119,12 @@ final class ProjectHistory {
         });
     }
 
-    private Map<String, Object> requireProject(Accounts.User user, long deck, Accounts.Access minimum)
+    private Project requireProject(Accounts.User user, long deck, Accounts.Access minimum)
             throws SQLException {
-        accounts.projectAccess(user, deck).require(minimum);
-        return db.one("SELECT title,style FROM decks WHERE id=? AND deleted_at IS NULL", deck);
+        var access = accounts.projectAccess(user, deck);
+        access.require(minimum);
+        var project = db.one("SELECT title,style FROM decks WHERE id=? AND deleted_at IS NULL", deck);
+        return new Project((String) project.get("title"), (String) project.get("style"), access);
     }
 
     private Map<String, Object> version(long deck, long id) throws SQLException {
@@ -144,28 +149,27 @@ final class ProjectHistory {
         }
     }
 
-    private static Comparison compare(Map<String, Object> saved, List<Map<String, Object>> before,
-            String target, Object targetTitle, Object targetStyle, List<Map<String, Object>> after) {
+    private static Comparison compare(Map<String, Object> saved, List<Map<String, Object>> before, Target target) {
         var oldPages = new LinkedHashMap<Long, Map<String, Object>>();
         before.forEach(page -> oldPages.put(number(page, "source_slide_id"), page));
         var changes = new ArrayList<PageChange>();
-        for (var page : after) {
-            var previous = oldPages.remove(number(page, "source_slide_id"));
+        for (var page : target.pages()) {
+            long slide = number(page, "source_slide_id");
+            var previous = oldPages.remove(slide);
             int position = position(page);
             if (previous == null) {
-                changes.add(new PageChange("added", (String) page.get("title"), null, position, List.of()));
+                changes.add(new PageChange(slide, "added", (String) page.get("title"), null, position, List.of()));
             } else {
                 var fields = PAGE_FIELDS.stream().filter(key -> !Objects.equals(previous.get(key), page.get(key))).toList();
                 if (!fields.isEmpty()) {
-                    changes.add(new PageChange("changed", (String) page.get("title"), position(previous), position, fields));
+                    changes.add(new PageChange(slide, "changed", (String) page.get("title"), position(previous), position, fields));
                 }
             }
         }
-        for (var page : oldPages.values()) {
-            changes.add(new PageChange("removed", (String) page.get("title"), position(page), null, List.of()));
-        }
-        return new Comparison(target, !Objects.equals(saved.get("deck_title"), targetTitle),
-                !Objects.equals(saved.get("deck_style"), targetStyle), changes);
+        oldPages.forEach((slide, page) -> changes.add(
+                new PageChange(slide, "removed", (String) page.get("title"), position(page), null, List.of())));
+        return new Comparison(target.name(), !Objects.equals(saved.get("deck_title"), target.title()),
+                !Objects.equals(saved.get("deck_style"), target.style()), changes);
     }
 
     private static int position(Map<String, Object> page) {

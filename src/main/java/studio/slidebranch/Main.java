@@ -938,7 +938,7 @@ public final class Main {
             case "/" -> "text/html";
             case "/app.css" -> "text/css";
             case "/app.js", "/theme.js", "/accounts.js", "/trash.js", "/trash-preview.js",
-                    "/trash-candidate.js", "/history.js" -> "text/javascript";
+                    "/trash-candidate.js", "/history.js", "/history-compare.js", "/history-diff.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {
