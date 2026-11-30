@@ -843,15 +843,14 @@ button.link:hover:not(:disabled) {
 .preview-bar {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 12px;
 }
 .preview-bar .lineage {
     text-align: left;
 }
-button.adopted:disabled {
-    opacity: 1;
-    cursor: default;
+button.adopted {
     color: var(--success);
     background: var(--success-soft);
     border-color: transparent;
@@ -965,6 +964,46 @@ dialog::backdrop {
     display: grid;
     gap: 6px;
 }
+#trash-dialog {
+    width: min(660px, calc(100% - 32px));
+}
+.trash-filters, .trash-batch, .trash-row-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.trash-filters button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--surface);
+    border-color: var(--accent);
+}
+.trash-batch {
+    margin: 10px 0;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+}
+.trash-batch label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+#trash-selected-count {
+    margin-inline-end: auto;
+}
+#trash-delete-selected:not(:disabled) {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+.trash-checkbox, #trash-select-all {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+}
+#trash-list .subheading {
+    margin: 8px 0 2px;
+}
 .export-row, .trash-row {
     display: flex;
     align-items: center;
@@ -1000,14 +1039,96 @@ dialog::backdrop {
     flex-basis: 100%;
     font-size: 12px;
 }
-.trash-row span {
+.trash-item {
     flex: 1;
     min-width: 0;
+    display: grid;
+    gap: 4px;
 }
 .trash-row button {
     min-height: 28px;
     padding: 3px 10px;
     font-size: 12px;
+}
+.trash-thumbnail {
+    flex: 0 0 88px;
+    width: 88px;
+    height: 58px;
+    padding: 0;
+    overflow: hidden;
+}
+.trash-thumbnail img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    vertical-align: middle;
+}
+#trash-image-dialog {
+    width: min(900px, calc(100% - 32px));
+}
+#trash-contents-dialog {
+    width: min(760px, calc(100% - 32px));
+}
+#trash-image-preview img:not([hidden]) {
+    display: block;
+    max-width: 100%;
+    max-height: 64dvh;
+    margin: 0 auto;
+}
+#trash-image-preview > p {
+    text-align: center;
+}
+.trash-preview-pages {
+    display: grid;
+    gap: 8px;
+}
+.trash-preview-page {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.trash-preview-page summary {
+    color: var(--accent);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.trash-page-fields {
+    display: grid;
+    gap: 4px;
+    margin: 10px 0;
+}
+.trash-page-fields dt {
+    font-weight: 600;
+}
+.trash-page-fields dd {
+    margin: 0 0 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.trash-page-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+}
+.trash-page-image {
+    display: grid;
+    gap: 4px;
+    justify-items: center;
+}
+.trash-candidate-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+.trash-candidate-actions button {
+    min-height: 26px;
+    padding: 2px 6px;
+    font-size: 11px;
+}
+.trash-adopted {
+    color: var(--success);
 }
 
 /* ---------- 提示 ---------- */
@@ -1851,29 +1972,6 @@ button.count-option[aria-pressed="true"]:hover:not(:disabled) {
 #invite-status { margin: 0; }
 body[data-account-required="true"] .home-actions { display: none; }
 
-/* ---------- 导出对话框：释放空间 ---------- */
-.cleanup-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-}
-.cleanup-row p {
-    flex: 1;
-    font-size: 12px;
-}
-button.danger-outline {
-    flex: none;
-    color: var(--danger);
-    border-color: var(--line-strong);
-    box-shadow: none;
-}
-button.danger-outline:hover:not(:disabled) {
-    background: var(--danger-soft);
-    border-color: var(--danger);
-}
 #generate-all {
     min-height: 28px;
 }

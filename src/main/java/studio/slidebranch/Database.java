@@ -1,6 +1,7 @@
 package studio.slidebranch;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
+    private static final int SCHEMA_VERSION = 8;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -27,50 +29,66 @@ final class Database implements AutoCloseable {
             try (var result = statement.executeQuery("PRAGMA user_version")) {
                 version = result.getInt(1);
             }
-            if (version > 7) {
+            if (version > SCHEMA_VERSION) {
                 throw new SQLException("Unsupported database version: " + version);
             }
-            if (version < 7) {
-                // Rebuild mutually referencing tables in one transaction, then validate before committing.
-                statement.execute("PRAGMA foreign_keys = OFF");
-                connection.setAutoCommit(false);
-                try {
-                    if (version == 0) {
-                        runScript(statement, schema);
-                        migrate(statement, "/boards.sql");
-                    }
-                    if (version < 2) {
-                        migrate(statement, "/page_versions.sql");
-                    }
-                    if (version < 3) {
-                        migrate(statement, "/deck_delete.sql");
-                    }
-                    if (version < 4) {
-                        migrate(statement, "/library_jobs.sql");
-                    }
-                    if (version < 5) {
-                        migrate(statement, "/project_actions.sql");
-                    }
-                    if (version < 6) {
-                        migrate(statement, "/accounts.sql");
-                    }
-                    migrate(statement, "/invitations.sql");
-                    try (var violations = statement.executeQuery("PRAGMA foreign_key_check")) {
-                        if (violations.next()) {
-                            throw new SQLException("Migration produced invalid foreign keys in " + violations.getString(1));
-                        }
-                    }
-                    statement.execute("PRAGMA user_version=7");
-                    connection.commit();
-                } catch (SQLException | IOException failure) {
-                    connection.rollback();
-                    throw failure;
-                } finally {
-                    connection.setAutoCommit(true);
-                    statement.execute("PRAGMA foreign_keys = ON");
-                }
+            if (version < SCHEMA_VERSION) {
+                upgradeSchema(statement, schema, version);
             }
         }
+    }
+
+    private void upgradeSchema(Statement statement, InputStream schema, int version) throws SQLException, IOException {
+        // Rebuild mutually referencing tables in one transaction, then validate before committing.
+        statement.execute("PRAGMA foreign_keys = OFF");
+        connection.setAutoCommit(false);
+        try {
+            applyMigrations(statement, schema, version);
+            try (var violations = statement.executeQuery("PRAGMA foreign_key_check")) {
+                if (violations.next()) {
+                    throw new SQLException("Migration produced invalid foreign keys in " + violations.getString(1));
+                }
+            }
+            statement.execute("PRAGMA user_version=" + SCHEMA_VERSION);
+            connection.commit();
+        } catch (SQLException | IOException failure) {
+            connection.rollback();
+            throw failure;
+        } finally {
+            connection.setAutoCommit(true);
+            statement.execute("PRAGMA foreign_keys = ON");
+        }
+    }
+
+    private static void applyMigrations(Statement statement, InputStream schema, int version)
+            throws SQLException, IOException {
+        if (version == 0) {
+            runScript(statement, schema);
+            migrate(statement, "/boards.sql");
+        }
+        if (version < 2) {
+            migrate(statement, "/page_versions.sql");
+        }
+        if (version < 3) {
+            migrate(statement, "/deck_delete.sql");
+        }
+        if (version < 4) {
+            migrate(statement, "/library_jobs.sql");
+        }
+        if (version < 5) {
+            migrate(statement, "/project_actions.sql");
+        }
+        if (version < 6) {
+            migrate(statement, "/accounts.sql");
+        }
+        if (version < 7) {
+            migrate(statement, "/invitations.sql");
+        }
+        migrate(statement, "/trash.sql");
+        // Existing trash receives a full recovery window after upgrading.
+        String deadline = "datetime('now', '" + Trash.RETENTION_MODIFIER + "')";
+        statement.execute("UPDATE decks SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
+        statement.execute("UPDATE slides SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
     }
 
     private static void migrate(Statement statement, String resource) throws SQLException, IOException {
@@ -79,7 +97,7 @@ final class Database implements AutoCloseable {
         }
     }
 
-    private static void runScript(Statement statement, java.io.InputStream script) throws SQLException, IOException {
+    private static void runScript(Statement statement, InputStream script) throws SQLException, IOException {
         String text = new String(script.readAllBytes(), StandardCharsets.UTF_8);
         for (String sql : text.split("\\R--\\R")) {
             statement.execute(sql);
