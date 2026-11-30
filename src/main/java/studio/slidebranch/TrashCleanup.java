@@ -65,6 +65,7 @@ final class TrashCleanup {
                 DELETE FROM export_items WHERE export_id IN (
                     SELECT e.id FROM exports e JOIN decks d ON d.id=e.deck_id WHERE d.purged_at IS NOT NULL)
                 """);
+        db.execute("DELETE FROM project_activity WHERE deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)");
         db.execute("DELETE FROM deck_versions WHERE deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)");
         markUnreferencedImages();
     }

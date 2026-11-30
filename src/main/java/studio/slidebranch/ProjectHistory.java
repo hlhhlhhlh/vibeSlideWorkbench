@@ -11,7 +11,8 @@ import static studio.slidebranch.Database.number;
 final class ProjectHistory {
     private static final String LIVE_PAGES = """
             SELECT s.id AS source_slide_id, ROW_NUMBER() OVER (ORDER BY s.position) AS position,
-                s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id,s.selected_node_id AS node_id
+                s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id,s.selected_node_id AS node_id,
+                s.edit_revision
             FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
             WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
             """;
@@ -21,22 +22,25 @@ final class ProjectHistory {
             """;
     private static final List<String> PAGE_FIELDS =
             List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id");
+    private static final List<String> REQUIREMENT_FIELDS = List.of("page_type", "required_text", "content", "local_style");
 
     private final Studio studio;
     private final Database db;
     private final Accounts accounts;
     private final TrashCleanup cleanup;
+    private final ProjectActivity activity;
 
     private record Project(String title, String style, Accounts.Access access) {}
     private record Target(Long versionId, String name, String title, String style, List<Map<String, Object>> pages) {}
     private record PageChange(long slideId, String kind, String title, Integer before, Integer after, List<String> fields) {}
     private record Comparison(String target, boolean titleChanged, boolean styleChanged, List<PageChange> changes) {}
 
-    ProjectHistory(Studio studio, Accounts accounts, TrashCleanup cleanup) {
+    ProjectHistory(Studio studio, Accounts accounts, TrashCleanup cleanup, ProjectActivity activity) {
         this.studio = studio;
         db = studio.db;
         this.accounts = accounts;
         this.cleanup = cleanup;
+        this.activity = activity;
     }
 
     List<Map<String, Object>> list(Accounts.User user, long deck) throws Exception {
@@ -62,6 +66,7 @@ final class ProjectHistory {
                         required_text,content,local_style,asset_id)
                     SELECT ?,p.source_slide_id,p.position,p.title,p.page_type,p.required_text,p.content,p.local_style,p.asset_id FROM (
                     """ + LIVE_PAGES + ") p", version, deck);
+            activity.recordVersionSaved(user, deck, version, name);
             return version;
         });
     }
@@ -106,6 +111,60 @@ final class ProjectHistory {
             }
             return copy;
         });
+    }
+
+    boolean restorePage(Accounts.User user, long deck, long versionId, long slide, long expected) throws Exception {
+        return db.transaction(() -> {
+            requireProject(user, deck, Accounts.Access.EDITOR);
+            var saved = version(deck, versionId);
+            var source = db.one("SELECT * FROM deck_version_slides WHERE version_id=? AND source_slide_id=?",
+                    versionId, slide);
+            var current = currentPageForRestore(deck, slide, expected);
+            boolean textChanged = restorePageText(slide, current, source);
+            boolean imageChanged = !Objects.equals(current.get("asset_id"), source.get("asset_id"));
+            if (imageChanged) {
+                Long node = source.get("asset_id") instanceof Number asset ? restoredNode(slide, asset.longValue()) : null;
+                studio.select(slide, node);
+            }
+            if (textChanged || imageChanged) {
+                activity.recordPage(user, slide, ProjectActivity.Action.PAGE_RESTORED,
+                        new ProjectActivity.Version(versionId, (String) saved.get("name")));
+            }
+            return textChanged || imageChanged;
+        });
+    }
+
+    private Map<String, Object> currentPageForRestore(long deck, long slide, long expected) throws SQLException {
+        var matches = db.rows("""
+                SELECT s.*, n.asset_id FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
+                WHERE s.id=? AND s.deck_id=? AND s.deleted_at IS NULL
+                """, slide, deck);
+        if (matches.isEmpty() || number(matches.getFirst(), "edit_revision") != expected) {
+            throw new Problem(409, "当前页面已变化，请刷新对比后重新确认。");
+        }
+        return matches.getFirst();
+    }
+
+    private boolean restorePageText(long slide, Map<String, Object> current, Map<String, Object> source)
+            throws SQLException {
+        boolean requirementsChanged = REQUIREMENT_FIELDS.stream()
+                .anyMatch(field -> !Objects.equals(current.get(field), source.get(field)));
+        if (!requirementsChanged && Objects.equals(current.get("title"), source.get("title"))) return false;
+        db.execute("""
+                UPDATE slides SET title=?,page_type=?,required_text=?,content=?,local_style=?,
+                    requirements_revision=requirements_revision+? WHERE id=?
+                """, source.get("title"), source.get("page_type"), source.get("required_text"), source.get("content"),
+                source.get("local_style"), requirementsChanged ? 1 : 0, slide);
+        return true;
+    }
+
+    private long restoredNode(long slide, long asset) throws SQLException {
+        db.one("SELECT id FROM assets WHERE id=? AND purged_at IS NULL", asset);
+        var candidates = db.rows("""
+                SELECT id FROM image_nodes WHERE slide_id=? AND asset_id=?
+                    AND deleted_at IS NULL AND cleared_at IS NULL ORDER BY id DESC LIMIT 1
+                """, slide, asset);
+        return candidates.isEmpty() ? studio.addRestoredImage(slide, asset) : number(candidates.getFirst(), "id");
     }
 
     void delete(Accounts.User user, long deck, long id) throws Exception {

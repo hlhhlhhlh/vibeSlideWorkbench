@@ -6,6 +6,7 @@ const comparePageList = $("compare-pages");
 const comparePageContent = $("compare-page-content");
 const compareOnlyChanges = $("compare-changed-only");
 const compareTarget = $("compare-target");
+const compareRestorePage = $("compare-restore-page");
 const compareLabels = { added: "新增", removed: "删除", changed: "修改", unchanged: "未变化" };
 const compareFields = [
     ["title", "标题"], ["page_type", "页面类型"], ["required_text", "必含文字"],
@@ -14,7 +15,7 @@ const compareFields = [
 let historyComparison;
 
 async function openHistoryComparison(deck, version) {
-    const context = { deck, version, target: "", page: null, request: 0 };
+    const context = { deck, version, target: "", page: null, request: 0, restoring: false };
     historyComparison = context;
     $("compare-back").href = "#/deck/" + deck;
     $("compare-title").textContent = "版本对比";
@@ -122,10 +123,25 @@ function compareNavEntry(context, pair) {
     const control = button(undefined, () => showCompareSelection(context, pair), "compare-page-button");
     control.dataset.page = pair.id;
     const { previous, current, change } = pair;
-    const title = current?.title || previous?.title || "未命名页面";
-    const location = previous?.position === current?.position
-        ? "第 " + current.position + " 页" : (previous ? previous.position : "—") + " → " + (current ? current.position : "—");
-    control.append(element("strong", title), element("small", location, "muted"), compareBadge(change?.kind ?? "unchanged"));
+    const title = "第 " + (current ?? previous).position + " 页";
+    control.setAttribute("aria-label", title + " " + compareLabels[change?.kind ?? "unchanged"]);
+    if (previous && current && previous.position !== current.position) {
+        control.title = "原第 " + previous.position + " 页，现第 " + current.position + " 页";
+    }
+    const thumbnail = element("span", undefined, "compare-nav-preview");
+    const page = current?.asset_id != null ? current : previous;
+    const version = page === current ? context.detail.target.versionId : context.detail.version.id;
+    if (page?.asset_id != null) {
+        const image = element("img");
+        image.alt = "";
+        image.loading = "lazy";
+        image.onerror = () => thumbnail.replaceChildren(icon("image"));
+        image.src = compareImagePath(context.deck, version, page) + "/thumbnail";
+        thumbnail.append(image);
+    } else {
+        thumbnail.append(icon("image"));
+    }
+    control.append(thumbnail, element("strong", title), compareBadge(change?.kind ?? "unchanged"));
     return control;
 }
 
@@ -135,6 +151,8 @@ function showCompareSelection(context, pair) {
         control.setAttribute("aria-pressed", String(Number(control.dataset.page) === context.page));
     }
     comparePageContent.replaceChildren();
+    compareRestorePage.hidden = !canRestoreComparedPage(context, pair);
+    compareRestorePage.disabled = context.restoring;
     if (!pair) {
         comparePageContent.append(element("p", "当前没有可对照的页面。", "muted"));
         return;
@@ -149,6 +167,39 @@ function showCompareSelection(context, pair) {
             comparePageContent.append(compareTextRow(label, pair.previous?.[key] ?? "", pair.current?.[key] ?? ""));
         }
     }
+}
+
+function canRestoreComparedPage(context, pair) {
+    return context.detail.access !== "viewer" && context.target === ""
+        && pair?.previous != null && pair.current != null
+        && pair.change?.fields.some((field) => field !== "position");
+}
+
+async function restoreComparedPage(context, pair) {
+    if (context.restoring || !canRestoreComparedPage(context, pair)) return;
+    const label = "第 " + pair.current.position + " 页";
+    const version = context.detail.version;
+    const message = "将当前稿的" + label + "恢复到「" + version.name + "」？本页的文字要求、风格和采用图将替换为旧版。";
+    if (!window.confirm(message)) return;
+    const path = versionPath(context.deck, version.id) + "/pages/" + pair.id + "/restore";
+    context.restoring = true;
+    compareRestorePage.disabled = true;
+    let refresh = false;
+    try {
+        const result = await api(path, "POST", { edit_revision: pair.current.edit_revision });
+        toast(result.changed ? "已恢复" + label : "这页已经和历史版本一致。");
+        if (historyComparison === context && context.target === "") {
+            if (context.page === pair.id) compareOnlyChanges.checked = false;
+            refresh = true;
+        }
+    } catch (error) {
+        toast(error.message);
+        refresh = error.status === 409 && historyComparison === context && context.target === "";
+    } finally {
+        context.restoring = false;
+        if (historyComparison === context) compareRestorePage.disabled = false;
+    }
+    if (refresh) await loadHistoryComparison(context);
 }
 
 function compareSideHeading(side, name, page) {
@@ -175,8 +226,7 @@ function comparePicture(deck, version, page, change) {
         frame.append(element("p", page ? "未采用图片" : "没有对应页面", "muted"));
         return frame;
     }
-    const url = version ? "/api" + versionPath(deck, version) + "/images/" + page.source_slide_id + "/image"
-        : "/api/nodes/" + page.node_id;
+    const url = compareImagePath(deck, version, page) + (version ? "/image" : "");
     const link = element("a");
     link.href = url;
     link.target = "_blank";
@@ -188,6 +238,11 @@ function comparePicture(deck, version, page, change) {
     link.append(image);
     frame.append(link);
     return frame;
+}
+
+function compareImagePath(deck, version, page) {
+    return version ? "/api" + versionPath(deck, version) + "/images/" + page.source_slide_id
+        : "/api/nodes/" + page.node_id;
 }
 
 function compareTextRow(label, before, after) {
@@ -221,8 +276,12 @@ compareOnlyChanges.onchange = () => {
 $("compare-refresh").onclick = () => {
     if (historyComparison) void loadHistoryComparison(historyComparison);
 };
+compareRestorePage.onclick = () => {
+    const context = historyComparison;
+    if (context) void restoreComparedPage(context, context.pairs?.find((pair) => pair.id === context.page));
+};
 $("compare-history").onclick = () => {
-    if (historyComparison) void openProjectHistory(historyComparison.deck);
+    if (historyComparison) openProjectHistory(historyComparison.deck);
 };
 $("compare-copy").onclick = () => {
     if (historyComparison?.detail) copyProjectVersion(historyComparison.deck, historyComparison.detail.version);

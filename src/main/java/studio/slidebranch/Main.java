@@ -38,12 +38,16 @@ public final class Main {
             "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)(/copy)?");
     private static final Pattern VERSION_IMAGE_PATH = Pattern.compile(
             "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)/images/([1-9][0-9]*)/(image|thumbnail)");
+    private static final Pattern VERSION_PAGE_RESTORE_PATH = Pattern.compile(
+            "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)/pages/([1-9][0-9]*)/restore");
     private final Studio studio;
     private final Accounts accounts;
     private final Invitations invitations;
     private final Trash trash;
     private final TrashCleanup trashCleanup;
     private final ProjectHistory history;
+    private final ProjectTimeline timeline;
+    private final ProjectPages pages;
     private final Executor requests;
     private URI shareAddress;
     private HttpServer sharingServer;
@@ -54,8 +58,11 @@ public final class Main {
         invitations = new Invitations(studio.db);
         accounts = new Accounts(studio.db, invitations);
         trashCleanup = new TrashCleanup(studio);
-        trash = new Trash(studio, accounts, trashCleanup);
-        history = new ProjectHistory(studio, accounts, trashCleanup);
+        var activity = new ProjectActivity(studio.db);
+        timeline = new ProjectTimeline(studio.db, accounts);
+        pages = new ProjectPages(studio, accounts, activity);
+        trash = new Trash(studio, accounts, trashCleanup, activity);
+        history = new ProjectHistory(studio, accounts, trashCleanup, activity);
     }
 
     public static void main(String[] args) throws Exception {
@@ -201,7 +208,8 @@ public final class Main {
             settingsRoute(exchange, method, user);
             return;
         }
-        if (versionRoute(exchange, method, path, user) || collectionRoute(exchange, method, path, user)) {
+        if (restoreVersionPageRoute(exchange, method, path, user)
+                || versionRoute(exchange, method, path, user) || collectionRoute(exchange, method, path, user)) {
             return;
         }
         resourceRoute(exchange, method, path, user);
@@ -351,6 +359,19 @@ public final class Main {
         file(exchange, source, (String) asset.get("mime_type"));
     }
 
+    private boolean restoreVersionPageRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+            throws Exception {
+        var restore = VERSION_PAGE_RESTORE_PATH.matcher(path);
+        if (!restore.matches()) return false;
+        if (!method.equals("POST")) throw new Problem(404, "地址不存在。");
+        Long expected = optionalId(body(exchange), "edit_revision");
+        if (expected == null) throw new Problem(400, "请刷新对比后再恢复页面。");
+        boolean changed = history.restorePage(user, Long.parseLong(restore.group(1)), Long.parseLong(restore.group(2)),
+                Long.parseLong(restore.group(3)), expected);
+        json(exchange, 200, Map.of("changed", changed));
+        return true;
+    }
+
     private boolean versionRoute(HttpExchange exchange, String method, String path, Accounts.User user)
             throws Exception {
         var version = VERSION_PATH.matcher(path);
@@ -467,6 +488,10 @@ public final class Main {
             readProjectResource(exchange, resource, id);
             return;
         }
+        if (method.equals("GET") && resource.equals("nodes") && action.equals("thumbnail")) {
+            imageResponse(exchange, studio.visibleNodeAsset(id), true);
+            return;
+        }
         if (resource.equals("nodes") && method.equals("DELETE") && action.isEmpty()) {
             trash.deleteCandidate(user, id);
             json(exchange, 200, Map.of("ok", true));
@@ -480,7 +505,7 @@ public final class Main {
             }
             if (method.equals("POST")) {
                 studio.activeSlide(id);
-                slideAction(exchange, id, action);
+                slideAction(exchange, id, action, user);
                 return;
             }
             if (method.equals("DELETE") && action.isEmpty()) {
@@ -542,6 +567,13 @@ public final class Main {
                 case "POST" -> created(exchange, history.save(user, id, field(body(exchange), "name", 100)));
                 default -> throw new Problem(404, "地址不存在。");
             }
+            return;
+        }
+        if (action.equals("timeline") && method.equals("GET")) {
+            var values = queryParameters(exchange);
+            var filter = ProjectTimeline.Filter.parse(queryValue(values, "editor", ""), queryValue(values, "from", ""),
+                    queryValue(values, "until", ""), queryValue(values, "before", ""));
+            json(exchange, 200, timeline.list(user, id, filter));
             return;
         }
         switch (method) {
@@ -649,7 +681,7 @@ public final class Main {
                 if (data.has("title")) {
                     title = field(data, "title", 100);
                 }
-                created(exchange, studio.addSlide(id, title, optionalId(data, "after")));
+                created(exchange, pages.add(user, id, title, optionalId(data, "after")));
             }
             case "exports" -> created(exchange, studio.enqueueExport(id, field(data, "format", 10)));
             default -> throw new Problem(404, "地址不存在。");
@@ -723,7 +755,7 @@ public final class Main {
         json(exchange, register ? 201 : 200, user);
     }
 
-    private void slideAction(HttpExchange exchange, long id, String action) throws Exception {
+    private void slideAction(HttpExchange exchange, long id, String action, Accounts.User user) throws Exception {
         if (action.equals("upload")) {
             uploadSlide(exchange, id);
             return;
@@ -740,7 +772,7 @@ public final class Main {
             }
             case "retry" -> created(exchange, studio.retry(id, optionalId(data,"job")));
             case "board", "requirements" -> {
-                long revision = studio.saveRequirements(id, expectedRevision(data), field(data, "page_type", 20),
+                long revision = pages.saveRequirements(user, id, expectedRevision(data), field(data, "page_type", 20),
                         optionalText(data, "required_text"), optionalText(data, "content"), optionalText(data, "local_style"));
                 json(exchange, 201, Map.of("id", revision, "revision", revision));
             }
@@ -753,11 +785,7 @@ public final class Main {
             }
             case "move" -> {
                 Long position = optionalId(data, "position");
-                if (position != null) {
-                    studio.moveTo(id, position);
-                } else {
-                    studio.move(id, field(data, "direction", 10));
-                }
+                pages.move(user, id, position, position == null ? field(data, "direction", 10) : null);
                 json(exchange, 200, Map.of("ok", true));
             }
             case "select" -> {
@@ -765,14 +793,11 @@ public final class Main {
                 if (node == null && (!data.has("node") || !data.get("node").isJsonNull())) {
                     throw new Problem(400, "请选择图片。");
                 }
-                studio.select(id, node);
+                pages.select(user, id, node);
                 json(exchange, 200, Map.of("ok", true));
             }
             case "rename" -> {
-                if (studio.db.execute("UPDATE slides SET title=? WHERE id=? AND deleted_at IS NULL",
-                        field(data, "title", 100), id) == 0) {
-                    throw new Problem(404, "页面不存在。");
-                }
+                pages.rename(user, id, field(data, "title", 100));
                 json(exchange, 200, Map.of("ok", true));
             }
             default -> throw new Problem(404, "地址不存在。");

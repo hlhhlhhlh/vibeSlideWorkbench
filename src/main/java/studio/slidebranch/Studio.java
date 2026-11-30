@@ -128,11 +128,11 @@ final class Studio {
         });
     }
 
-    void move(long slide, String direction) throws Exception {
+    boolean move(long slide, String direction) throws Exception {
         if (!List.of("up", "down").contains(direction)) {
             throw new Problem(400, "移动方向无效。");
         }
-        db.transaction(() -> {
+        return db.transaction(() -> {
             var current = activeSlide(slide);
             long deck = number(current, "deck_id");
             long position = number(current, "position");
@@ -142,19 +142,20 @@ final class Studio {
             }
             var neighbors = db.rows("SELECT id, position FROM slides WHERE deck_id=? AND deleted_at IS NULL AND "
                     + order + " LIMIT 1", deck, position);
-            if (!neighbors.isEmpty()) {
-                var neighbor = neighbors.getFirst();
-                db.execute("UPDATE slides SET position=? WHERE id=?", maxPosition(deck) + 1, slide);
-                db.execute("UPDATE slides SET position=? WHERE id=?", position, number(neighbor, "id"));
-                db.execute("UPDATE slides SET position=? WHERE id=?", number(neighbor, "position"), slide);
+            if (neighbors.isEmpty()) {
+                return false;
             }
-            return null;
+            var neighbor = neighbors.getFirst();
+            db.execute("UPDATE slides SET position=? WHERE id=?", maxPosition(deck) + 1, slide);
+            db.execute("UPDATE slides SET position=? WHERE id=?", position, number(neighbor, "id"));
+            db.execute("UPDATE slides SET position=? WHERE id=?", number(neighbor, "position"), slide);
+            return true;
         });
     }
 
     // 拖拽排序：把页面移到第 target 位（从 1 开始），其余页面依次顺延
-    void moveTo(long slide, long target) throws Exception {
-        db.transaction(() -> {
+    boolean moveTo(long slide, long target) throws Exception {
+        return db.transaction(() -> {
             long deck = number(activeSlide(slide), "deck_id");
             var ids = new java.util.ArrayList<Long>();
             for (var row : db.rows("SELECT id FROM slides WHERE deck_id=? AND deleted_at IS NULL ORDER BY position", deck)) {
@@ -163,6 +164,7 @@ final class Studio {
             if (target < 1 || target > ids.size()) {
                 throw new Problem(400, "目标位置无效。");
             }
+            if (ids.indexOf(slide) == target - 1) return false;
             ids.remove(Long.valueOf(slide));
             ids.add((int) target - 1, slide);
             // 先整体挪到现有位置之后，避免与唯一索引冲突
@@ -171,7 +173,7 @@ final class Studio {
             for (int index = 0; index < ids.size(); index++) {
                 db.execute("UPDATE slides SET position=? WHERE id=?", index + 1, ids.get(index));
             }
-            return null;
+            return true;
         });
     }
 

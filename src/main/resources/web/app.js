@@ -148,7 +148,9 @@ async function api(path, method = "GET", data) {
         if (response.status === 401 && !path.startsWith("/account")) {
             document.dispatchEvent(new Event("slidebranch-login-required"));
         }
-        throw new Error(result.error || "操作失败");
+        const error = new Error(result.error || "操作失败");
+        error.status = response.status;
+        throw error;
     }
     return result;
 }

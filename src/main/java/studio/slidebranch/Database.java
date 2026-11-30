@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
-    private static final int SCHEMA_VERSION = 9;
+    private static final int SCHEMA_VERSION = 11;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -91,7 +91,10 @@ final class Database implements AutoCloseable {
             statement.execute("UPDATE decks SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
             statement.execute("UPDATE slides SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
         }
-        migrate(statement, "/project_history.sql");
+        if (version < 9) {
+            migrate(statement, "/project_history.sql");
+        }
+        migrate(statement, "/project_activity.sql");
     }
 
     private static void migrate(Statement statement, String resource) throws SQLException, IOException {

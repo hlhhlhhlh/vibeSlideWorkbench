@@ -24,16 +24,18 @@ final class Trash {
     private final Database db;
     private final Accounts accounts;
     private final TrashCleanup cleanup;
+    private final ProjectActivity activity;
 
     record Item(String kind, long id) {}
 
     private record PreviewScope(String title, String pageFilter) {}
 
-    Trash(Studio studio, Accounts accounts, TrashCleanup cleanup) {
+    Trash(Studio studio, Accounts accounts, TrashCleanup cleanup, ProjectActivity activity) {
         this.studio = studio;
         db = studio.db;
         this.accounts = accounts;
         this.cleanup = cleanup;
+        this.activity = activity;
     }
 
     Map<String, Object> list(Accounts.User user) throws Exception {
@@ -144,6 +146,7 @@ final class Trash {
         db.transaction(() -> {
             var page = studio.activeSlide(slide);
             accounts.projectAccess(user, number(page, "deck_id")).require(Accounts.Access.EDITOR);
+            activity.recordPage(user, slide, ProjectActivity.Action.PAGE_DELETED);
             db.execute("""
                     UPDATE slides SET deleted_at=CURRENT_TIMESTAMP, purge_after=datetime('now', ?) WHERE id=?
                     """, RETENTION_MODIFIER, slide);
@@ -274,6 +277,7 @@ final class Trash {
                     SELECT COALESCE(MAX(position),0)+1 FROM slides WHERE deck_id=? AND deleted_at IS NULL)
                 WHERE id=?
                 """, deck, slide);
+        activity.recordPage(user, slide, ProjectActivity.Action.PAGE_RECOVERED);
     }
 
     private Map<String, Object> trashedSlide(long slide) throws SQLException {
