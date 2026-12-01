@@ -73,7 +73,7 @@ function displayHistoryComparison(context, versions) {
         ...versions.filter((entry) => entry.id !== version.id).map((entry) => compareOption(entry.id, entry.name)));
     compareTarget.value = context.target;
     displayCompareCounts(comparison.changes);
-    displayProjectDifferences(version, target, comparison);
+    displayProjectDifferences(version, target, comparison, context.deck);
     displayCompareNavigation(context);
     compareStatus.textContent = "";
     compareWorkarea.hidden = false;
@@ -98,15 +98,28 @@ function compareBadge(kind, label = compareLabels[kind]) {
     return badge;
 }
 
-function displayProjectDifferences(version, target, comparison) {
+function displayProjectDifferences(version, target, comparison, deck) {
     const section = $("compare-project-fields");
     section.replaceChildren();
-    if (!comparison.titleChanged && !comparison.styleChanged) return;
+    if (!comparison.titleChanged && !comparison.styleChanged && !comparison.masterChanged) return;
     const panel = element("details", undefined, "compare-project-change");
-    panel.append(element("summary", "项目标题或风格有变更"));
+    panel.append(element("summary", "项目设置有变更"));
     if (comparison.titleChanged) panel.append(compareTextRow("项目标题", version.deck_title, target.title));
     if (comparison.styleChanged) panel.append(compareTextRow("项目风格", version.deck_style, target.style));
+    if (comparison.masterChanged) panel.append(compareSharedMaster(deck, version, target));
     section.append(panel);
+}
+
+function compareSharedMaster(deck, version, target) {
+    const section = element("section", undefined, "compare-field");
+    const columns = element("div", undefined, "compare-pair");
+    for (const [json, id] of [[version.master_layout_json, version.id], [target.masterLayout, target.versionId]]) {
+        const layers = JSON.parse(json);
+        columns.append(layers.length ? pageLayoutPreview({ position: 1 }, [], deck, id, layers)
+            : element("p", "没有项目母版", "muted"));
+    }
+    section.append(element("h3", "项目母版"), columns);
+    return section;
 }
 
 function displayCompareNavigation(context) {
@@ -162,10 +175,10 @@ function showCompareSelection(context, pair) {
     headings.append(compareSideHeading("旧版", version.name, pair.previous),
         compareSideHeading("新版", target.name, pair.current));
     comparePageContent.append(headings, compareImageRow(context, pair));
-    const beforeLayout = parsePageLayout(pair.previous);
-    const afterLayout = parsePageLayout(pair.current);
-    if (beforeLayout.length || afterLayout.length) {
-        comparePageContent.append(compareLayoutRow(context, pair, beforeLayout, afterLayout));
+    const before = { layers: parsePageLayout(pair.previous), master: pair.previous?.use_master ? JSON.parse(version.master_layout_json) : [] };
+    const after = { layers: parsePageLayout(pair.current), master: pair.current?.use_master ? JSON.parse(target.masterLayout) : [] };
+    if (before.layers.length || after.layers.length || before.master.length || after.master.length) {
+        comparePageContent.append(compareLayoutRow(context, pair, before, after));
     }
     for (const [key, label] of compareFields) {
         if (pair.previous?.[key] || pair.current?.[key]) {
@@ -177,14 +190,15 @@ function showCompareSelection(context, pair) {
 function canRestoreComparedPage(context, pair) {
     return context.detail.access !== "viewer" && context.target === ""
         && pair?.previous != null && pair.current != null
-        && pair.change?.fields.some((field) => field !== "position");
+        && pair.change?.fields.some((field) => field !== "position" && field !== "master_layout_json");
 }
 
 async function restoreComparedPage(context, pair) {
     if (context.restoring || !canRestoreComparedPage(context, pair)) return;
     const label = "第 " + pair.current.position + " 页";
     const version = context.detail.version;
-    const message = "将当前稿的" + label + "恢复到「" + version.name + "」？本页的文字要求、布局、风格和采用图将替换为旧版。";
+    const message = "将当前稿的" + label + "恢复到「" + version.name
+        + "」？将恢复本页的布局、母版启用状态、文字要求、风格和采用图。";
     if (!window.confirm(message)) return;
     const path = versionPath(context.deck, version.id) + "/pages/" + pair.id + "/restore";
     context.restoring = true;
@@ -229,10 +243,13 @@ function compareLayoutRow(context, pair, before, after) {
     const columns = element("div", undefined, "compare-pair");
     const { version, target } = context.detail;
     const sides = [[pair.previous, before, version.id, "removed"], [pair.current, after, target.versionId, "added"]];
-    for (const [page, layers, id, change] of sides) {
+    for (const [page, { layers, master }, id, change] of sides) {
         const panel = element("div", undefined, "compare-figure");
-        if (pair.change?.fields.includes("layout_json")) panel.dataset.change = change;
-        panel.append(layers.length ? pageLayoutPreview(page, layers, context.deck, id) : element("p", "没有布局草稿", "muted"));
+        if (pair.change?.fields.some((field) => ["layout_json", "use_master", "master_layout_json"].includes(field))) {
+            panel.dataset.change = change;
+        }
+        panel.append(layers.length || master.length ? pageLayoutPreview(page, layers, context.deck, id, master)
+            : element("p", "没有布局草稿", "muted"));
         columns.append(panel);
     }
     section.append(element("h3", "页面布局"), columns);

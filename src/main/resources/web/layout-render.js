@@ -14,6 +14,32 @@ function layoutImageUrl(slide, asset, deck, version) {
     return "/api" + versionPath(deck, version) + "/pages/" + slide + "/layout-images/" + asset;
 }
 
+function masterImageUrl(deck, asset, version) {
+    const scope = version == null ? "/decks/" + deck : versionPath(deck, version);
+    return "/api" + scope + "/master-images/" + asset;
+}
+
+function effectiveLayout(layers, master, position) {
+    const shared = master.map((layer) => layer.type === "text"
+        ? { ...layer, text: layer.text.replaceAll("{页码}", String(position)) } : layer);
+    return [...layers, ...shared];
+}
+
+function layoutAssetIds(layers) {
+    return [...new Set(layers.filter((layer) => layer.type === "image").map((layer) => layer.assetId))];
+}
+
+async function loadLayoutImages(layers, url, images, onError) {
+    await Promise.all(layoutAssetIds(layers).filter((asset) => !images.has(asset)).map(async (asset) => {
+        try {
+            images.set(asset, await loadLayoutImage(url(asset)));
+        } catch (error) {
+            if (!onError) throw error;
+            onError(error);
+        }
+    }));
+}
+
 function loadLayoutImage(url) {
     return new Promise((resolve, reject) => {
         const image = new Image();
@@ -40,6 +66,9 @@ function paintPageLayout(canvas, layers, images) {
             case "rect":
                 ctx.fillStyle = layer.color;
                 ctx.fillRect(layer.x, layer.y, layer.width, layer.height);
+                break;
+            case "shape":
+                paintLayoutShape(ctx, layer);
                 break;
         }
     }
@@ -104,22 +133,33 @@ function layoutTextLines(ctx, text, width) {
     return lines;
 }
 
-function pageLayoutPreview(page, layers, deck, version) {
+async function renderedLayoutFile(layers, images, position) {
+    if (layoutAssetIds(layers).some((asset) => !images.has(asset))) {
+        throw new Error("请确认所有布局图片都已加载。");
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = layoutWidth;
+    canvas.height = layoutHeight;
+    paintPageLayout(canvas, layers, images);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("无法生成整页图片。");
+    return new File([blob], "page-" + position + ".png", { type: "image/png" });
+}
+
+function pageLayoutPreview(page, layers, deck, version, master = []) {
     const canvas = element("canvas", undefined, "layout-preview");
     canvas.width = 640;
     canvas.height = 360;
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", "第 " + page.position + " 页的可编辑布局预览");
     const images = new Map();
-    paintPageLayout(canvas, layers, images);
-    const assets = new Set(layers.filter((layer) => layer.type === "image").map((layer) => layer.assetId));
-    const requests = [...assets].map(async (asset) => {
-        try {
-            images.set(asset, await loadLayoutImage(layoutImageUrl(page.source_slide_id, asset, deck, version)));
-        } catch (error) {
-            canvas.title = error.message;
-        }
-    });
-    void Promise.all(requests).then(() => paintPageLayout(canvas, layers, images));
+    const composed = effectiveLayout(layers, master, page.position);
+    const showError = (error) => { canvas.title = error.message; };
+    paintPageLayout(canvas, composed, images);
+    const requests = [
+        loadLayoutImages(layers, (asset) => layoutImageUrl(page.source_slide_id, asset, deck, version), images, showError),
+        loadLayoutImages(master, (asset) => masterImageUrl(deck, asset, version), images, showError)
+    ];
+    void Promise.all(requests).then(() => paintPageLayout(canvas, composed, images));
     return canvas;
 }

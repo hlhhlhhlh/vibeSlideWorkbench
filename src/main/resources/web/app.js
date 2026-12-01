@@ -515,6 +515,7 @@ function render() {
     $("history-save").hidden = !data || !editing;
     $("history-save").disabled = !data || !editing;
     $("style-button").disabled = !data || !editing;
+    $("master-button").disabled = !data;
     $("trash-button").disabled = !data || !editing;
     if (!editing) $("generate-all").disabled = true;
     $("members-button").hidden = !(data?.access === "owner" && data.deck.owner_id != null);
@@ -703,7 +704,8 @@ function renderStage(slide, index, count, viewed) {
     title.append(element("span", (index + 1) + " / " + count, "page-number"), element("h1", "第 " + (index + 1) + " 页"));
     const editing = canEditProject();
     const layers = parsePageLayout(slide);
-    if (editing || layers.length) {
+    const master = slide.use_master ? JSON.parse(state.data.deck.master_layout_json) : [];
+    if (editing || layers.length || master.length) {
         const label = editing ? "编辑布局" : "查看布局";
         const layout = button(label, () => void openPageLayout(state.deck, slide.id, index + 1), "ghost", false, "deck");
         layout.title = label;
@@ -713,8 +715,8 @@ function renderStage(slide, index, count, viewed) {
     header.append(title);
     if (canEditProject()) header.append(actions);
     else header.append(element("span", "仅查看", "muted"));
-    if (!viewed && layers.length) {
-        const layout = pageLayoutPreview({ source_slide_id: slide.id, position: index + 1 }, layers, state.deck);
+    if (!viewed && (layers.length || master.length)) {
+        const layout = pageLayoutPreview({ source_slide_id: slide.id, position: index + 1 }, layers, state.deck, null, master);
         preview.classList.remove("empty");
         layout.classList.add("layout-stage-preview");
         preview.append(layout);
@@ -909,9 +911,10 @@ function renderExports(exports, slides) {
     const list = $("export-list");
     list.replaceChildren();
     const missing = slides.flatMap((slide, index) => slide.selected_node_id === null ? [index + 1] : []);
-    const disabled = !canEditProject() || slides.length === 0 || missing.length > 0;
+    const disabled = !canEditProject() || slides.length === 0 || missing.length > 0 || masterRenderInProgress();
     $("export-pptx").disabled = disabled;
     $("export-pdf").disabled = disabled;
+    renderMasterExportControls(slides);
     if (slides.length === 0) {
         list.append(element("p", "新建页面并为每页采用一张图片后即可导出。", "muted"));
     } else if (missing.length > 0) {

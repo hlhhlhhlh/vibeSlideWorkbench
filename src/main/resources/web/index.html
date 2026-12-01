@@ -17,11 +17,13 @@
     <script src="/history.js" defer></script>
     <script src="/history-diff.js" defer></script>
     <link rel="stylesheet" href="/page-layout.css">
+    <script src="/layout-shapes.js" defer></script>
     <script src="/layout-render.js" defer></script>
     <script src="/layout-editing.js" defer></script>
     <script src="/history-compare.js" defer></script>
     <script src="/library.js" defer></script>
     <script src="/page-layout.js" defer></script>
+    <script src="/deck-master.js" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -36,6 +38,7 @@
             <span id="deck-title" class="deck-title"></span>
         </div>
         <button id="style-button" class="ghost deck-only" disabled title="项目风格"><span data-icon="palette"></span><span class="label">项目风格</span></button>
+        <button id="master-button" type="button" class="ghost deck-only" disabled aria-label="项目母版" title="项目母版"><span data-icon="deck"></span><span class="label">项目母版</span></button>
         <button id="library-button" class="ghost deck-only" disabled title="素材库" aria-pressed="false" aria-controls="library"><span data-icon="image"></span><span class="label">素材库</span></button>
         <span class="topbar-spacer"></span>
         <span id="deck-cost" class="deck-cost deck-only"></span>
@@ -199,11 +202,24 @@
                     <button id="layout-candidates" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入候选图</button>
                     <button id="layout-materials" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入素材</button>
                     <button id="layout-add-text" type="button" class="ghost">添加文字框</button>
-                    <button id="layout-add-rect" type="button" class="ghost">添加矩形</button>
+                    <button id="layout-page-number" type="button" class="ghost" hidden>插入页码</button>
+                    <select id="layout-shape-picker" aria-label="形状">
+                        <option value="rect">矩形</option>
+                        <option value="rounded">圆角矩形</option>
+                        <option value="circle">圆形</option>
+                        <option value="ellipse">椭圆</option>
+                        <option value="triangle">三角形</option>
+                        <option value="diamond">菱形</option>
+                        <option value="line">直线</option>
+                        <option value="arrow">箭头</option>
+                    </select>
+                    <button id="layout-add-shape" type="button" class="ghost">插入形状</button>
                     <button id="layout-undo" type="button" class="ghost" title="Ctrl+Z">撤销</button>
                     <button id="layout-redo" type="button" class="ghost" title="Ctrl+Y 或 Ctrl+Shift+Z">重做</button>
                     <label class="layout-snap"><input id="layout-snap" type="checkbox" checked> 吸附对齐</label>
+                    <label id="layout-master-option" class="layout-snap"><input id="layout-use-master" type="checkbox"> 本页启用母版</label>
                 </fieldset>
+                <p id="layout-master-note" class="muted" hidden>母版元素会叠加在已启用的页面上。「{页码}」会替换为实际页码。</p>
                 <div id="layout-canvas-shell" class="layout-canvas-shell">
                     <canvas id="layout-canvas" width="1600" height="900" role="img" aria-label="页面布局画布"></canvas>
                     <span id="layout-guide-x" class="layout-guide layout-guide-x" aria-hidden="true" hidden></span>
@@ -234,6 +250,20 @@
                         </div>
                     </div>
                     <label id="layout-rect-properties" hidden>填充颜色<input id="layout-rect-color" type="color"></label>
+                    <div id="layout-shape-properties" class="layout-fields" hidden>
+                        <label id="layout-shape-fill-label">形状填充<input id="layout-shape-color" type="color"></label>
+                        <label>描边颜色<input id="layout-stroke" type="color"></label>
+                        <label>描边宽度<input id="layout-stroke-width" type="number" min="0" max="24" step="1"></label>
+                        <div id="layout-direction-label" class="layout-direction-field" hidden>
+                            <label for="layout-direction">方向</label>
+                            <select id="layout-direction">
+                                <option value="right">向右</option>
+                                <option value="left">向左</option>
+                                <option value="up">向上</option>
+                                <option value="down">向下</option>
+                            </select>
+                        </div>
+                    </div>
                     <div class="layout-tools">
                         <button id="layout-duplicate" type="button" class="ghost">复制元素</button>
                         <button id="layout-forward" type="button" class="ghost">上移一层</button>
@@ -246,6 +276,7 @@
         <div class="layout-footer">
             <p id="layout-status" class="muted" role="status"></p>
             <div id="layout-actions" class="layout-tools" hidden>
+                <button id="layout-enable-all" type="button" class="ghost" hidden>保存并在全部页面启用</button>
                 <button id="layout-generate" type="button" class="ghost">生成整页候选图</button>
                 <button id="layout-save" type="button" class="primary">保存布局</button>
             </div>
@@ -451,6 +482,10 @@
         <div class="export-actions">
             <button id="export-pptx" class="export-option"><span data-icon="slides"></span><strong>PPTX</strong><small>可在 PowerPoint 中编辑页序</small></button>
             <button id="export-pdf" class="export-option"><span data-icon="file"></span><strong>PDF</strong><small>适合分享和打印</small></button>
+        </div>
+        <div id="master-export-tools" class="layout-tools" hidden>
+            <button id="master-render-all" class="ghost" type="button">批量生成并采用母版页整图</button>
+            <span id="master-render-status" class="muted" role="status"></span>
         </div>
         <h3 class="subheading">导出记录</h3>
         <div id="export-list"></div>

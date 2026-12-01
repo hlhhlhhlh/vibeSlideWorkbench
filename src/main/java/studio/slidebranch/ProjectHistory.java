@@ -12,7 +12,7 @@ final class ProjectHistory {
     private static final String LIVE_PAGES = """
             SELECT s.id AS source_slide_id, ROW_NUMBER() OVER (ORDER BY s.position) AS position,
                 s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id,s.selected_node_id AS node_id,
-                s.edit_revision,s.layout_json
+                s.edit_revision,s.layout_json,s.use_master
             FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
             WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
             """;
@@ -21,7 +21,7 @@ final class ProjectHistory {
             FROM deck_versions v LEFT JOIN users u ON u.id=v.created_by
             """;
     private static final List<String> PAGE_FIELDS =
-            List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id", "layout_json");
+            List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id", "layout_json", "use_master");
     private static final List<String> REQUIREMENT_FIELDS = List.of("page_type", "required_text", "content", "local_style");
 
     private final Studio studio;
@@ -30,10 +30,12 @@ final class ProjectHistory {
     private final TrashCleanup cleanup;
     private final ProjectActivity activity;
 
-    private record Project(String title, String style, Accounts.Access access) {}
-    private record Target(Long versionId, String name, String title, String style, List<Map<String, Object>> pages) {}
+    private record Project(String title, String style, String master, Accounts.Access access) {}
+    private record Target(Long versionId, String name, String title, String style, String masterLayout,
+            List<Map<String, Object>> pages) {}
     private record PageChange(long slideId, String kind, String title, Integer before, Integer after, List<String> fields) {}
-    private record Comparison(String target, boolean titleChanged, boolean styleChanged, List<PageChange> changes) {}
+    private record Comparison(String target, boolean titleChanged, boolean styleChanged, boolean masterChanged,
+            List<PageChange> changes) {}
 
     ProjectHistory(Studio studio, Accounts accounts, TrashCleanup cleanup, ProjectActivity activity) {
         this.studio = studio;
@@ -59,13 +61,14 @@ final class ProjectHistory {
         return db.transaction(() -> {
             var project = requireProject(user, deck, Accounts.Access.EDITOR);
             long version = db.insert("""
-                    INSERT INTO deck_versions(deck_id,name,deck_title,deck_style,created_by) VALUES(?,?,?,?,?)
-                    """, deck, name, project.title(), project.style(), Accounts.id(user));
+                    INSERT INTO deck_versions(deck_id,name,deck_title,deck_style,created_by,master_layout_json)
+                    VALUES(?,?,?,?,?,?)
+                    """, deck, name, project.title(), project.style(), Accounts.id(user), project.master());
             db.execute("""
                     INSERT INTO deck_version_slides(version_id,source_slide_id,position,title,page_type,
-                        required_text,content,local_style,asset_id,layout_json)
+                        required_text,content,local_style,asset_id,layout_json,use_master)
                     SELECT ?,p.source_slide_id,p.position,p.title,p.page_type,p.required_text,p.content,p.local_style,
-                        p.asset_id,p.layout_json FROM (
+                        p.asset_id,p.layout_json,p.use_master FROM (
                     """ + LIVE_PAGES + ") p", version, deck);
             activity.recordVersionSaved(user, deck, version, name);
             return version;
@@ -78,7 +81,7 @@ final class ProjectHistory {
             var saved = version(deck, id);
             var pages = snapshotPages(id);
             var target = compareWith == null
-                    ? new Target(null, "当前稿", project.title(), project.style(), db.rows(LIVE_PAGES, deck))
+                    ? new Target(null, "当前稿", project.title(), project.style(), project.master(), db.rows(LIVE_PAGES, deck))
                     : comparisonTarget(deck, compareWith);
             return Map.of("version", saved, "pages", pages, "target", target,
                     "access", project.access().nameForApi(), "comparison", compare(saved, pages, target));
@@ -88,7 +91,7 @@ final class ProjectHistory {
     private Target comparisonTarget(long deck, long id) throws SQLException {
         var other = version(deck, id);
         return new Target(id, (String) other.get("name"), (String) other.get("deck_title"),
-                (String) other.get("deck_style"), snapshotPages(id));
+                (String) other.get("deck_style"), (String) other.get("master_layout_json"), snapshotPages(id));
     }
 
     Map<String, Object> image(Accounts.User user, long deck, long version, long page) throws Exception {
@@ -107,6 +110,7 @@ final class ProjectHistory {
             requireProject(user, deck, Accounts.Access.EDITOR);
             var saved = version(deck, id);
             long copy = studio.createDeck(title, (String) saved.get("deck_style"), Accounts.id(user));
+            db.execute("UPDATE decks SET master_layout_json=? WHERE id=?", saved.get("master_layout_json"), copy);
             for (var page : snapshotPages(id)) {
                 copyPage(copy, page);
             }
@@ -151,13 +155,14 @@ final class ProjectHistory {
         boolean requirementsChanged = REQUIREMENT_FIELDS.stream()
                 .anyMatch(field -> !Objects.equals(current.get(field), source.get(field)));
         boolean titleChanged = !Objects.equals(current.get("title"), source.get("title"));
-        boolean layoutChanged = !Objects.equals(current.get("layout_json"), source.get("layout_json"));
+        boolean layoutChanged = !Objects.equals(current.get("layout_json"), source.get("layout_json"))
+                || !Objects.equals(current.get("use_master"), source.get("use_master"));
         if (!requirementsChanged && !titleChanged && !layoutChanged) return false;
         db.execute("""
-                UPDATE slides SET title=?,page_type=?,required_text=?,content=?,local_style=?,layout_json=?,
+                UPDATE slides SET title=?,page_type=?,required_text=?,content=?,local_style=?,layout_json=?,use_master=?,
                     requirements_revision=requirements_revision+? WHERE id=?
                 """, source.get("title"), source.get("page_type"), source.get("required_text"), source.get("content"),
-                source.get("local_style"), source.get("layout_json"), requirementsChanged ? 1 : 0, slide);
+                source.get("local_style"), source.get("layout_json"), source.get("use_master"), requirementsChanged ? 1 : 0, slide);
         return true;
     }
 
@@ -185,8 +190,9 @@ final class ProjectHistory {
             throws SQLException {
         var access = accounts.projectAccess(user, deck);
         access.require(minimum);
-        var project = db.one("SELECT title,style FROM decks WHERE id=? AND deleted_at IS NULL", deck);
-        return new Project((String) project.get("title"), (String) project.get("style"), access);
+        var project = db.one("SELECT title,style,master_layout_json FROM decks WHERE id=? AND deleted_at IS NULL", deck);
+        return new Project((String) project.get("title"), (String) project.get("style"),
+                (String) project.get("master_layout_json"), access);
     }
 
     private Map<String, Object> version(long deck, long id) throws SQLException {
@@ -195,17 +201,17 @@ final class ProjectHistory {
 
     private List<Map<String, Object>> snapshotPages(long id) throws SQLException {
         return db.rows("""
-                SELECT source_slide_id,position,title,page_type,required_text,content,local_style,asset_id,layout_json
+                SELECT source_slide_id,position,title,page_type,required_text,content,local_style,asset_id,layout_json,use_master
                 FROM deck_version_slides WHERE version_id=? ORDER BY position
                 """, id);
     }
 
     private void copyPage(long deck, Map<String, Object> page) throws Exception {
         long id = db.insert("""
-                INSERT INTO slides(deck_id,position,title,page_type,required_text,content,local_style,layout_json)
-                VALUES(?,?,?,?,?,?,?,?)
+                INSERT INTO slides(deck_id,position,title,page_type,required_text,content,local_style,layout_json,use_master)
+                VALUES(?,?,?,?,?,?,?,?,?)
                 """, deck, page.get("position"), page.get("title"), page.get("page_type"),
-                page.get("required_text"), page.get("content"), page.get("local_style"), page.get("layout_json"));
+                page.get("required_text"), page.get("content"), page.get("local_style"), page.get("layout_json"), page.get("use_master"));
         if (page.get("asset_id") instanceof Number asset) {
             studio.select(id, studio.addRestoredImage(id, asset.longValue()));
         }
@@ -215,6 +221,7 @@ final class ProjectHistory {
         var oldPages = new LinkedHashMap<Long, Map<String, Object>>();
         before.forEach(page -> oldPages.put(number(page, "source_slide_id"), page));
         var changes = new ArrayList<PageChange>();
+        boolean masterChanged = !Objects.equals(saved.get("master_layout_json"), target.masterLayout());
         for (var page : target.pages()) {
             long slide = number(page, "source_slide_id");
             var previous = oldPages.remove(slide);
@@ -222,7 +229,11 @@ final class ProjectHistory {
             if (previous == null) {
                 changes.add(new PageChange(slide, "added", (String) page.get("title"), null, position, List.of()));
             } else {
-                var fields = PAGE_FIELDS.stream().filter(key -> !Objects.equals(previous.get(key), page.get(key))).toList();
+                var fields = new ArrayList<>(PAGE_FIELDS.stream()
+                        .filter(key -> !Objects.equals(previous.get(key), page.get(key))).toList());
+                if (masterChanged && (number(previous, "use_master") == 1 || number(page, "use_master") == 1)) {
+                    fields.add("master_layout_json");
+                }
                 if (!fields.isEmpty()) {
                     changes.add(new PageChange(slide, "changed", (String) page.get("title"), position(previous), position, fields));
                 }
@@ -231,7 +242,7 @@ final class ProjectHistory {
         oldPages.forEach((slide, page) -> changes.add(
                 new PageChange(slide, "removed", (String) page.get("title"), position(page), null, List.of())));
         return new Comparison(target.name(), !Objects.equals(saved.get("deck_title"), target.title()),
-                !Objects.equals(saved.get("deck_style"), target.style()), changes);
+                !Objects.equals(saved.get("deck_style"), target.style()), masterChanged, changes);
     }
 
     private static int position(Map<String, Object> page) {

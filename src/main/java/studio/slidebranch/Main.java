@@ -44,6 +44,8 @@ public final class Main {
             "/api/slides/([1-9][0-9]*)/layout-images/([1-9][0-9]*)");
     private static final Pattern VERSION_LAYOUT_IMAGE_PATH = Pattern.compile(
             "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)/pages/([1-9][0-9]*)/layout-images/([1-9][0-9]*)");
+    private static final Pattern MASTER_IMAGE_PATH = Pattern.compile(
+            "/api/decks/([1-9][0-9]*)(?:/versions/([1-9][0-9]*))?/master-images/([1-9][0-9]*)");
     private final Studio studio;
     private final Accounts accounts;
     private final Invitations invitations;
@@ -53,6 +55,7 @@ public final class Main {
     private final ProjectTimeline timeline;
     private final ProjectPages pages;
     private final PageLayouts layouts;
+    private final DeckMasters masters;
     private final Executor requests;
     private URI shareAddress;
     private HttpServer sharingServer;
@@ -67,6 +70,7 @@ public final class Main {
         timeline = new ProjectTimeline(studio.db, accounts);
         pages = new ProjectPages(studio, accounts, activity);
         layouts = new PageLayouts(studio, accounts);
+        masters = new DeckMasters(studio, accounts, layouts);
         trash = new Trash(studio, accounts, trashCleanup, activity);
         history = new ProjectHistory(studio, accounts, trashCleanup, activity);
     }
@@ -368,6 +372,13 @@ public final class Main {
     private boolean layoutImageRoute(HttpExchange exchange, String method, String path, Accounts.User user)
             throws Exception {
         if (!method.equals("GET")) return false;
+        var master = MASTER_IMAGE_PATH.matcher(path);
+        if (master.matches()) {
+            Long version = master.group(2) == null ? null : Long.valueOf(master.group(2));
+            var image = masters.image(user, Long.parseLong(master.group(1)), version, Long.parseLong(master.group(3)));
+            imageResponse(exchange, image, false);
+            return true;
+        }
         var live = LAYOUT_IMAGE_PATH.matcher(path);
         if (live.matches()) {
             imageResponse(exchange, layouts.image(user, Long.parseLong(live.group(1)), Long.parseLong(live.group(2))), false);
@@ -554,6 +565,12 @@ public final class Main {
             return;
         }
         if (resource.equals("slides")) {
+            if (method.equals("POST") && action.equals("rendered-master")) {
+                var query = queryParameters(exchange);
+                var target = new DeckMasters.RenderTarget(queryId(query, "revision"), queryId(query, "master"), queryId(query, "page"));
+                created(exchange, masters.adoptRender(user, id, target, read(exchange, Images.MAX_BYTES)));
+                return;
+            }
             if (action.equals("layout")) {
                 pageLayoutRoute(exchange, method, user, id);
                 return;
@@ -584,11 +601,26 @@ public final class Main {
                 var data = body(exchange);
                 Long revision = optionalId(data, "edit_revision");
                 if (revision == null) throw new Problem(400, "请重新打开页面布局后保存。");
-                long updated = layouts.save(user, slide, revision, data.get("layers"));
+                Boolean enabled = data.has("use_master") ? booleanField(data, "use_master") : null;
+                long updated = layouts.save(user, slide, revision, data.get("layers"), enabled);
                 json(exchange, 200, Map.of("edit_revision", updated));
             }
             default -> throw new Problem(404, "地址不存在。");
         }
+    }
+
+    private static boolean booleanField(JsonObject data, String key) {
+        var value = data.get(key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+            throw new Problem(400, "母版启用状态无效。");
+        }
+        return value.getAsBoolean();
+    }
+
+    private static long queryId(Map<String, List<String>> query, String field) {
+        String value = queryValue(query, field, "");
+        if (!value.matches("[1-9][0-9]*")) throw new Problem(400, "请刷新后再生成页面。");
+        return Long.parseLong(value);
     }
 
     private void saveProjectMaterial(HttpExchange exchange, Accounts.User user, String resource, long id)
@@ -640,6 +672,14 @@ public final class Main {
 
     private void deckRoute(HttpExchange exchange, String method, long id, String action, Accounts.Access access,
             Accounts.User user) throws Exception {
+        if (action.equals("master-layout")) {
+            masterLayoutRoute(exchange, method, user, id);
+            return;
+        }
+        if (action.equals("master-enable") && method.equals("POST")) {
+            json(exchange, 200, Map.of("count", masters.enableAll(user, id)));
+            return;
+        }
         if (action.equals("invitation")) {
             invitationRoute(exchange, method, id, access, user);
             return;
@@ -672,6 +712,19 @@ public final class Main {
                 }
                 trash.deleteDeck(user, id);
                 json(exchange, 200, Map.of("ok", true));
+            }
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private void masterLayoutRoute(HttpExchange exchange, String method, Accounts.User user, long deck) throws Exception {
+        switch (method) {
+            case "GET" -> json(exchange, 200, masters.read(user, deck));
+            case "POST" -> {
+                var data = body(exchange);
+                Long revision = optionalId(data, "edit_revision");
+                if (revision == null) throw new Problem(400, "请重新打开母版后保存。");
+                json(exchange, 200, Map.of("edit_revision", masters.save(user, deck, revision, data.get("layers"))));
             }
             default -> throw new Problem(404, "地址不存在。");
         }
@@ -1051,7 +1104,8 @@ public final class Main {
             case "/app.css", "/page-layout.css" -> "text/css";
             case "/app.js", "/theme.js", "/accounts.js", "/trash.js", "/trash-preview.js",
                     "/trash-candidate.js", "/history.js", "/history-compare.js", "/history-diff.js",
-                    "/library.js", "/layout-render.js", "/layout-editing.js", "/page-layout.js" -> "text/javascript";
+                    "/library.js", "/layout-render.js", "/layout-editing.js", "/page-layout.js",
+                    "/layout-shapes.js", "/deck-master.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

@@ -1411,6 +1411,7 @@ dialog::backdrop {
 @media (max-width: 1120px) {
     #history-button .label,
     #style-button .label,
+    #master-button .label,
     #library-button .label {
         display: none;
     }

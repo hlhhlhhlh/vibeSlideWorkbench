@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.sql.SQLException;
 import java.util.Map;
+import java.util.Set;
 import static studio.slidebranch.Database.number;
 
 final class PageLayouts {
@@ -14,6 +15,8 @@ final class PageLayouts {
     private static final int MIN_SIZE = 24;
     private static final int MAX_LAYERS = 24;
     private static final int MAX_TEXT = 360;
+    private static final Set<String> SHAPES = Set.of("rect", "rounded", "ellipse", "triangle", "diamond", "line", "arrow");
+    private static final Set<String> DIRECTIONS = Set.of("right", "left", "up", "down");
 
     private final Studio studio;
     private final Database db;
@@ -29,13 +32,19 @@ final class PageLayouts {
         return db.transaction(() -> {
             var page = studio.activeSlide(slide);
             var access = accounts.projectAccess(user, number(page, "deck_id"));
+            var deck = db.one("SELECT master_layout_json FROM decks WHERE id=?", page.get("deck_id"));
+            var adopted = db.rows("SELECT id,asset_id FROM image_nodes WHERE id=? AND deleted_at IS NULL AND cleared_at IS NULL",
+                    page.get("selected_node_id"));
             return Map.of("layers", JsonParser.parseString(layout(page)), "edit_revision", number(page, "edit_revision"),
-                    "access", access.nameForApi());
+                    "use_master", number(page, "use_master") == 1,
+                    "master_layers", JsonParser.parseString((String) deck.get("master_layout_json")),
+                    "adopted", adopted.isEmpty() ? Map.of() : adopted.getFirst(), "access", access.nameForApi(),
+                    "position", currentPosition(db, page));
         });
     }
 
-    long save(Accounts.User user, long slide, long expectedRevision, JsonElement input) throws Exception {
-        String next = normalize(input).toString();
+    long save(Accounts.User user, long slide, long expectedRevision, JsonElement input, Boolean useMaster) throws Exception {
+        String next = normalize(input, false).toString();
         return db.transaction(() -> {
             var page = studio.activeSlide(slide);
             accounts.projectAccess(user, number(page, "deck_id")).require(Accounts.Access.EDITOR);
@@ -44,9 +53,11 @@ final class PageLayouts {
                 throw new Problem(409, "这一页已在别处更新。可重新打开布局查看最新内容。");
             }
             String previous = layout(page);
-            if (next.equals(previous)) return revision;
+            boolean enabled = number(page, "use_master") == 1;
+            boolean nextEnabled = useMaster == null ? enabled : useMaster;
+            if (next.equals(previous) && nextEnabled == enabled) return revision;
             requireAvailableAssets(slide, next, previous);
-            db.execute("UPDATE slides SET layout_json=? WHERE id=?", next, slide);
+            db.execute("UPDATE slides SET layout_json=?,use_master=? WHERE id=?", next, nextEnabled ? 1 : 0, slide);
             return revision + 1;
         });
     }
@@ -72,14 +83,14 @@ final class PageLayouts {
         });
     }
 
-    private Map<String, Object> referencedImage(String layout, long asset) throws SQLException {
+    Map<String, Object> referencedImage(String layout, long asset) throws SQLException {
         return db.one("""
                 SELECT storage_key,mime_type FROM assets a WHERE a.id=? AND a.purged_at IS NULL
                     AND EXISTS (SELECT 1 FROM json_each(?) layer WHERE layer.value->>'assetId'=a.id)
                 """, asset, layout);
     }
 
-    private void requireAvailableAssets(long slide, String next, String previous) throws SQLException {
+    void requireAvailableAssets(Long slide, String next, String previous) throws SQLException {
         if (!db.rows("""
                 SELECT 1 FROM json_each(?) layer WHERE layer.value->>'type'='image' AND NOT EXISTS (
                     SELECT 1 FROM assets a WHERE a.id=layer.value->>'assetId' AND a.purged_at IS NULL AND (
@@ -97,7 +108,7 @@ final class PageLayouts {
         return (String) row.get("layout_json");
     }
 
-    private static JsonArray normalize(JsonElement input) {
+    static JsonArray normalize(JsonElement input, boolean master) {
         if (input == null || !input.isJsonArray() || input.getAsJsonArray().size() > MAX_LAYERS) {
             throw new Problem(400, "每页最多可放 24 个布局元素。");
         }
@@ -105,6 +116,7 @@ final class PageLayouts {
         for (var layer : input.getAsJsonArray()) {
             if (!layer.isJsonObject()) throw invalidLayer();
             var normalized = normalizeLayer(layer.getAsJsonObject());
+            if (normalized.has("background") && master) throw new Problem(400, "母版图层叠加在页面上，请使用普通图片。");
             if (normalized.has("background") && !layers.isEmpty()) {
                 throw new Problem(400, "底图只可放在最底层。");
             }
@@ -140,9 +152,46 @@ final class PageLayouts {
                 result.addProperty("color", color(source));
             }
             case "rect" -> result.addProperty("color", color(source));
+            case "shape" -> shape(source, result);
             default -> throw invalidLayer();
         }
         return result;
+    }
+
+    private static void shape(JsonObject source, JsonObject result) {
+        String kind = text(source, "shape", 10);
+        if (!SHAPES.contains(kind)) throw invalidLayer();
+        result.addProperty("shape", kind);
+        result.addProperty("color", color(source));
+        result.addProperty("stroke", color(source, "stroke"));
+        boolean linear = kind.equals("line") || kind.equals("arrow");
+        result.addProperty("strokeWidth", integer(source, "strokeWidth", linear ? 1 : 0, 24));
+        if (linear) {
+            String direction = source.has("direction") ? text(source, "direction", 5) : "right";
+            if (!DIRECTIONS.contains(direction)) throw invalidLayer();
+            result.addProperty("direction", direction);
+        }
+    }
+
+    static String adoptedBackground(long asset) {
+        var layer = new JsonObject();
+        layer.addProperty("type", "image");
+        layer.addProperty("x", 0);
+        layer.addProperty("y", 0);
+        layer.addProperty("width", WIDTH);
+        layer.addProperty("height", HEIGHT);
+        layer.addProperty("assetId", asset);
+        layer.addProperty("background", true);
+        var layers = new JsonArray();
+        layers.add(layer);
+        return layers.toString();
+    }
+
+    static long currentPosition(Database db, Map<String, Object> page) throws SQLException {
+        var rank = db.one("""
+                SELECT COUNT(*) AS position FROM slides WHERE deck_id=? AND deleted_at IS NULL AND position<=?
+                """, page.get("deck_id"), page.get("position"));
+        return number(rank, "position");
     }
 
     private static boolean background(JsonObject source) {
@@ -153,7 +202,11 @@ final class PageLayouts {
     }
 
     private static String color(JsonObject source) {
-        String value = text(source, "color", 7);
+        return color(source, "color");
+    }
+
+    private static String color(JsonObject source, String name) {
+        String value = text(source, name, 7);
         if (!value.matches("#[0-9a-fA-F]{6}")) throw invalidLayer();
         return value.toLowerCase(java.util.Locale.ROOT);
     }

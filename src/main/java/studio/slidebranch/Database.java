@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
-    private static final int SCHEMA_VERSION = 12;
+    private static final int SCHEMA_VERSION = 13;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -100,7 +100,10 @@ final class Database implements AutoCloseable {
         if (version < 11) {
             migrate(statement, "/project_activity.sql");
         }
-        migrate(statement, "/page_layout.sql");
+        if (version < 12) {
+            migrate(statement, "/page_layout.sql");
+        }
+        migrate(statement, "/deck_master.sql");
     }
 
     private static boolean hasLibraryCategories(Statement statement) throws SQLException {
