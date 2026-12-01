@@ -98,8 +98,14 @@ final class ProjectActions {
                         UNION
                         SELECT s.asset_id FROM deck_version_slides s JOIN deck_versions v ON v.id=s.version_id
                         WHERE v.deck_id=? AND s.asset_id IS NOT NULL
+                        UNION
+                        SELECT layer.value->>'assetId' FROM slides s, json_each(s.layout_json) layer
+                        WHERE s.deck_id=? AND s.purged_at IS NULL AND layer.value->>'type'='image'
+                        UNION
+                        SELECT layer.value->>'assetId' FROM deck_versions v JOIN deck_version_slides p ON p.version_id=v.id,
+                            json_each(p.layout_json) layer WHERE v.deck_id=? AND layer.value->>'type'='image'
                     ) used ON used.asset_id=a.id WHERE a.purged_at IS NULL
-                    """, deck, deck)) {
+                    """, deck, deck, deck, deck)) {
                 var path = studio.assets.resolve((String) asset.get("storage_key"));
                 if (Files.isRegularFile(path)) {
                     imageBytes += Files.size(path);

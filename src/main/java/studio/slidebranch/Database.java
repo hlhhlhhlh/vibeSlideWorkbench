@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
-    private static final int SCHEMA_VERSION = 11;
+    private static final int SCHEMA_VERSION = 12;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -94,7 +94,19 @@ final class Database implements AutoCloseable {
         if (version < 9) {
             migrate(statement, "/project_history.sql");
         }
-        migrate(statement, "/project_activity.sql");
+        if (!hasLibraryCategories(statement)) {
+            migrate(statement, "/library_categories.sql");
+        }
+        if (version < 11) {
+            migrate(statement, "/project_activity.sql");
+        }
+        migrate(statement, "/page_layout.sql");
+    }
+
+    private static boolean hasLibraryCategories(Statement statement) throws SQLException {
+        try (var tables = statement.executeQuery("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='library_categories'")) {
+            return tables.next();
+        }
     }
 
     private static void migrate(Statement statement, String resource) throws SQLException, IOException {

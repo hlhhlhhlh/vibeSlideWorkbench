@@ -12,7 +12,7 @@ final class ProjectHistory {
     private static final String LIVE_PAGES = """
             SELECT s.id AS source_slide_id, ROW_NUMBER() OVER (ORDER BY s.position) AS position,
                 s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id,s.selected_node_id AS node_id,
-                s.edit_revision
+                s.edit_revision,s.layout_json
             FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
             WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
             """;
@@ -21,7 +21,7 @@ final class ProjectHistory {
             FROM deck_versions v LEFT JOIN users u ON u.id=v.created_by
             """;
     private static final List<String> PAGE_FIELDS =
-            List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id");
+            List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id", "layout_json");
     private static final List<String> REQUIREMENT_FIELDS = List.of("page_type", "required_text", "content", "local_style");
 
     private final Studio studio;
@@ -63,8 +63,9 @@ final class ProjectHistory {
                     """, deck, name, project.title(), project.style(), Accounts.id(user));
             db.execute("""
                     INSERT INTO deck_version_slides(version_id,source_slide_id,position,title,page_type,
-                        required_text,content,local_style,asset_id)
-                    SELECT ?,p.source_slide_id,p.position,p.title,p.page_type,p.required_text,p.content,p.local_style,p.asset_id FROM (
+                        required_text,content,local_style,asset_id,layout_json)
+                    SELECT ?,p.source_slide_id,p.position,p.title,p.page_type,p.required_text,p.content,p.local_style,
+                        p.asset_id,p.layout_json FROM (
                     """ + LIVE_PAGES + ") p", version, deck);
             activity.recordVersionSaved(user, deck, version, name);
             return version;
@@ -120,17 +121,17 @@ final class ProjectHistory {
             var source = db.one("SELECT * FROM deck_version_slides WHERE version_id=? AND source_slide_id=?",
                     versionId, slide);
             var current = currentPageForRestore(deck, slide, expected);
-            boolean textChanged = restorePageText(slide, current, source);
+            boolean contentChanged = restorePageContent(slide, current, source);
             boolean imageChanged = !Objects.equals(current.get("asset_id"), source.get("asset_id"));
             if (imageChanged) {
                 Long node = source.get("asset_id") instanceof Number asset ? restoredNode(slide, asset.longValue()) : null;
                 studio.select(slide, node);
             }
-            if (textChanged || imageChanged) {
+            if (contentChanged || imageChanged) {
                 activity.recordPage(user, slide, ProjectActivity.Action.PAGE_RESTORED,
                         new ProjectActivity.Version(versionId, (String) saved.get("name")));
             }
-            return textChanged || imageChanged;
+            return contentChanged || imageChanged;
         });
     }
 
@@ -145,16 +146,18 @@ final class ProjectHistory {
         return matches.getFirst();
     }
 
-    private boolean restorePageText(long slide, Map<String, Object> current, Map<String, Object> source)
+    private boolean restorePageContent(long slide, Map<String, Object> current, Map<String, Object> source)
             throws SQLException {
         boolean requirementsChanged = REQUIREMENT_FIELDS.stream()
                 .anyMatch(field -> !Objects.equals(current.get(field), source.get(field)));
-        if (!requirementsChanged && Objects.equals(current.get("title"), source.get("title"))) return false;
+        boolean titleChanged = !Objects.equals(current.get("title"), source.get("title"));
+        boolean layoutChanged = !Objects.equals(current.get("layout_json"), source.get("layout_json"));
+        if (!requirementsChanged && !titleChanged && !layoutChanged) return false;
         db.execute("""
-                UPDATE slides SET title=?,page_type=?,required_text=?,content=?,local_style=?,
+                UPDATE slides SET title=?,page_type=?,required_text=?,content=?,local_style=?,layout_json=?,
                     requirements_revision=requirements_revision+? WHERE id=?
                 """, source.get("title"), source.get("page_type"), source.get("required_text"), source.get("content"),
-                source.get("local_style"), requirementsChanged ? 1 : 0, slide);
+                source.get("local_style"), source.get("layout_json"), requirementsChanged ? 1 : 0, slide);
         return true;
     }
 
@@ -192,17 +195,17 @@ final class ProjectHistory {
 
     private List<Map<String, Object>> snapshotPages(long id) throws SQLException {
         return db.rows("""
-                SELECT source_slide_id,position,title,page_type,required_text,content,local_style,asset_id
+                SELECT source_slide_id,position,title,page_type,required_text,content,local_style,asset_id,layout_json
                 FROM deck_version_slides WHERE version_id=? ORDER BY position
                 """, id);
     }
 
     private void copyPage(long deck, Map<String, Object> page) throws Exception {
         long id = db.insert("""
-                INSERT INTO slides(deck_id,position,title,page_type,required_text,content,local_style)
-                VALUES(?,?,?,?,?,?,?)
+                INSERT INTO slides(deck_id,position,title,page_type,required_text,content,local_style,layout_json)
+                VALUES(?,?,?,?,?,?,?,?)
                 """, deck, page.get("position"), page.get("title"), page.get("page_type"),
-                page.get("required_text"), page.get("content"), page.get("local_style"));
+                page.get("required_text"), page.get("content"), page.get("local_style"), page.get("layout_json"));
         if (page.get("asset_id") instanceof Number asset) {
             studio.select(id, studio.addRestoredImage(id, asset.longValue()));
         }

@@ -40,6 +40,10 @@ public final class Main {
             "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)/images/([1-9][0-9]*)/(image|thumbnail)");
     private static final Pattern VERSION_PAGE_RESTORE_PATH = Pattern.compile(
             "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)/pages/([1-9][0-9]*)/restore");
+    private static final Pattern LAYOUT_IMAGE_PATH = Pattern.compile(
+            "/api/slides/([1-9][0-9]*)/layout-images/([1-9][0-9]*)");
+    private static final Pattern VERSION_LAYOUT_IMAGE_PATH = Pattern.compile(
+            "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)/pages/([1-9][0-9]*)/layout-images/([1-9][0-9]*)");
     private final Studio studio;
     private final Accounts accounts;
     private final Invitations invitations;
@@ -48,6 +52,7 @@ public final class Main {
     private final ProjectHistory history;
     private final ProjectTimeline timeline;
     private final ProjectPages pages;
+    private final PageLayouts layouts;
     private final Executor requests;
     private URI shareAddress;
     private HttpServer sharingServer;
@@ -61,6 +66,7 @@ public final class Main {
         var activity = new ProjectActivity(studio.db);
         timeline = new ProjectTimeline(studio.db, accounts);
         pages = new ProjectPages(studio, accounts, activity);
+        layouts = new PageLayouts(studio, accounts);
         trash = new Trash(studio, accounts, trashCleanup, activity);
         history = new ProjectHistory(studio, accounts, trashCleanup, activity);
     }
@@ -208,7 +214,7 @@ public final class Main {
             settingsRoute(exchange, method, user);
             return;
         }
-        if (restoreVersionPageRoute(exchange, method, path, user)
+        if (layoutImageRoute(exchange, method, path, user) || restoreVersionPageRoute(exchange, method, path, user)
                 || versionRoute(exchange, method, path, user) || collectionRoute(exchange, method, path, user)) {
             return;
         }
@@ -359,6 +365,22 @@ public final class Main {
         file(exchange, source, (String) asset.get("mime_type"));
     }
 
+    private boolean layoutImageRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+            throws Exception {
+        if (!method.equals("GET")) return false;
+        var live = LAYOUT_IMAGE_PATH.matcher(path);
+        if (live.matches()) {
+            imageResponse(exchange, layouts.image(user, Long.parseLong(live.group(1)), Long.parseLong(live.group(2))), false);
+            return true;
+        }
+        var saved = VERSION_LAYOUT_IMAGE_PATH.matcher(path);
+        if (!saved.matches()) return false;
+        var image = layouts.versionImage(user, Long.parseLong(saved.group(1)), Long.parseLong(saved.group(2)),
+                Long.parseLong(saved.group(3)), Long.parseLong(saved.group(4)));
+        imageResponse(exchange, image, false);
+        return true;
+    }
+
     private boolean restoreVersionPageRoute(HttpExchange exchange, String method, String path, Accounts.User user)
             throws Exception {
         var restore = VERSION_PAGE_RESTORE_PATH.matcher(path);
@@ -442,24 +464,53 @@ public final class Main {
                 return true;
             }
         }
+        return libraryCollection(exchange, method, path);
+    }
+
+    private boolean libraryCollection(HttpExchange exchange, String method, String path) throws Exception {
+        if (method.equals("GET") && path.equals("/api/library/categories")) {
+            json(exchange, 200, Map.of("categories", studio.libraryCategories()));
+            return true;
+        }
         if (method.equals("GET") && path.equals("/api/library")) {
             var parameters = queryParameters(exchange);
             String query = queryValue(parameters, "q", "");
             String tag = queryValue(parameters, "tag", "");
+            String category = queryValue(parameters, "category", "");
             if (query.length() > 100 || tag.length() > 40) {
                 throw new Problem(400, "筛选条件过长。");
             }
-            json(exchange, 200, Map.of("items", studio.library(query, tag)));
+            if (!category.equals("uncategorized") && !category.isEmpty()) {
+                materialCategoryId(category);
+            }
+            json(exchange, 200, Map.of("items", studio.library(query, tag, category),
+                    "categories", studio.libraryCategories()));
             return true;
         }
         if (method.equals("POST") && path.equals("/api/library/upload")) {
             var parameters = queryParameters(exchange);
             String name = queryValue(parameters, "name", "未命名素材");
             var tags = parameters.getOrDefault("tag", List.of());
-            created(exchange, studio.uploadLibrary(read(exchange, Images.MAX_BYTES), name, tags));
+            String categoryId = queryValue(parameters, "category_id", "");
+            String categoryName = parameters.containsKey("category_name") ? queryValue(parameters, "category_name", "") : null;
+            var category = new Studio.MaterialCategory(categoryId.isEmpty() ? null : materialCategoryId(categoryId), categoryName);
+            created(exchange, studio.uploadLibrary(read(exchange, Images.MAX_BYTES), name, tags, category));
             return true;
         }
         return false;
+    }
+
+    private static long materialCategoryId(String id) {
+        if (!id.matches("[1-9][0-9]*")) {
+            throw new Problem(400, "素材分类无效。");
+        }
+        return Long.parseLong(id);
+    }
+
+    private static Studio.MaterialCategory materialCategory(JsonObject data) {
+        if (!data.has("category_id") && !data.has("category_name")) return null;
+        return new Studio.MaterialCategory(optionalId(data, "category_id"),
+                data.has("category_name") ? field(data, "category_name", 60) : null);
     }
 
     private void resourceRoute(HttpExchange exchange, String method, String path, Accounts.User user)
@@ -476,6 +527,11 @@ public final class Main {
         }
         if (resource.equals("library")) {
             libraryItemRoute(exchange, method, id, action);
+            return;
+        }
+        if (method.equals("POST") && action.equals("save-material")
+                && (resource.equals("slides") || resource.equals("nodes"))) {
+            saveProjectMaterial(exchange, user, resource, id);
             return;
         }
 
@@ -498,6 +554,10 @@ public final class Main {
             return;
         }
         if (resource.equals("slides")) {
+            if (action.equals("layout")) {
+                pageLayoutRoute(exchange, method, user, id);
+                return;
+            }
             if (method.equals("POST") && action.equals("restore")) {
                 trash.restore(user, "slide", id);
                 json(exchange, 200, Map.of("ok", true));
@@ -515,6 +575,33 @@ public final class Main {
             }
         }
         throw new Problem(404, "地址不存在。");
+    }
+
+    private void pageLayoutRoute(HttpExchange exchange, String method, Accounts.User user, long slide) throws Exception {
+        switch (method) {
+            case "GET" -> json(exchange, 200, layouts.read(user, slide));
+            case "POST" -> {
+                var data = body(exchange);
+                Long revision = optionalId(data, "edit_revision");
+                if (revision == null) throw new Problem(400, "请重新打开页面布局后保存。");
+                long updated = layouts.save(user, slide, revision, data.get("layers"));
+                json(exchange, 200, Map.of("edit_revision", updated));
+            }
+            default -> throw new Problem(404, "地址不存在。");
+        }
+    }
+
+    private void saveProjectMaterial(HttpExchange exchange, Accounts.User user, String resource, long id)
+            throws Exception {
+        var data = body(exchange);
+        String name = field(data, "name", 100);
+        var labels = data.has("tags") ? tags(data) : List.<String>of();
+        long item = studio.db.transaction(() -> {
+            authorizeProject(user, resource, id, "POST", "save-material");
+            return studio.saveProjectImage(id, resource.equals("slides"), optionalId(data, "node"),
+                    name, labels, materialCategory(data));
+        });
+        created(exchange, item);
     }
 
     private void libraryItemRoute(HttpExchange exchange, String method, long id, String action) throws Exception {
@@ -538,7 +625,7 @@ public final class Main {
                 if (data.has("tags")) {
                     tags = tags(data);
                 }
-                studio.updateLibrary(id, name, tags);
+                studio.updateLibrary(id, name, tags, materialCategory(data));
                 json(exchange, 200, studio.libraryItem(id));
                 return;
             }
@@ -961,9 +1048,10 @@ public final class Main {
         String type = switch (path) {
             case "/import-example.json" -> "application/json";
             case "/" -> "text/html";
-            case "/app.css" -> "text/css";
+            case "/app.css", "/page-layout.css" -> "text/css";
             case "/app.js", "/theme.js", "/accounts.js", "/trash.js", "/trash-preview.js",
-                    "/trash-candidate.js", "/history.js", "/history-compare.js", "/history-diff.js" -> "text/javascript";
+                    "/trash-candidate.js", "/history.js", "/history-compare.js", "/history-diff.js",
+                    "/library.js", "/layout-render.js", "/page-layout.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

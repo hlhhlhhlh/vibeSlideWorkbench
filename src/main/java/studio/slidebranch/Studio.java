@@ -324,7 +324,13 @@ final class Studio {
         return number(db.one("SELECT id FROM assets WHERE sha256=?", file.hash()), "id");
     }
 
-    List<Map<String, Object>> library(String query, String tag) throws SQLException {
+    record MaterialCategory(Long id, String newName) {}
+
+    List<Map<String, Object>> libraryCategories() throws SQLException {
+        return db.rows("SELECT id,name FROM library_categories ORDER BY name,id");
+    }
+
+    List<Map<String, Object>> library(String query, String tag, String category) throws SQLException {
         var values = new ArrayList<Object>();
         String filter = "";
         if (!query.isBlank()) {
@@ -335,13 +341,20 @@ final class Studio {
             filter += " AND EXISTS (SELECT 1 FROM json_each(l.tags_json) WHERE value=?)";
             values.add(tag);
         }
+        if (category.equals("uncategorized")) {
+            filter += " AND l.category_id IS NULL";
+        } else if (!category.isEmpty()) {
+            filter += " AND l.category_id=?";
+            values.add(Long.valueOf(category));
+        }
         var rows = db.rows("""
-                SELECT l.*, a.mime_type, a.width, a.height, a.byte_size,
+                SELECT l.*, c.name AS category_name, a.mime_type, a.width, a.height, a.byte_size,
                     (SELECT COUNT(*) FROM image_nodes n JOIN slides s ON s.id=n.slide_id
                         JOIN decks d ON d.id=s.deck_id WHERE n.library_item_id=l.id
                         AND s.deleted_at IS NULL AND d.deleted_at IS NULL
                         AND n.deleted_at IS NULL AND n.cleared_at IS NULL) AS usage_count
-                FROM library_items l JOIN assets a ON a.id=l.asset_id WHERE l.deleted_at IS NULL
+                FROM library_items l JOIN assets a ON a.id=l.asset_id
+                LEFT JOIN library_categories c ON c.id=l.category_id WHERE l.deleted_at IS NULL
                 """ + filter + " ORDER BY l.id DESC", values.toArray());
         for (var row : rows) {
             addTags(row);
@@ -351,12 +364,13 @@ final class Studio {
 
     Map<String, Object> libraryItem(long id) throws SQLException {
         var row = db.one("""
-                SELECT l.*, a.mime_type, a.width, a.height, a.byte_size,
+                SELECT l.*, c.name AS category_name, a.mime_type, a.width, a.height, a.byte_size,
                     (SELECT COUNT(*) FROM image_nodes n JOIN slides s ON s.id=n.slide_id
                         JOIN decks d ON d.id=s.deck_id WHERE n.library_item_id=l.id
                         AND s.deleted_at IS NULL AND d.deleted_at IS NULL
                         AND n.deleted_at IS NULL AND n.cleared_at IS NULL) AS usage_count
                 FROM library_items l JOIN assets a ON a.id=l.asset_id
+                LEFT JOIN library_categories c ON c.id=l.category_id
                 WHERE l.id=? AND l.deleted_at IS NULL
                 """, id);
         addTags(row);
@@ -371,17 +385,58 @@ final class Studio {
         row.put("tags", tags);
     }
 
-    long uploadLibrary(byte[] bytes, String name, List<String> tags) throws Exception {
+    long uploadLibrary(byte[] bytes, String name, List<String> tags, MaterialCategory category) throws Exception {
         String title = libraryName(name);
         String serializedTags = libraryTags(tags);
         return db.transaction(() -> {
+            Long group = resolveMaterialCategory(category);
             Images.Asset file = Images.save(assets, bytes);
-            return db.insert("INSERT INTO library_items(asset_id,name,tags_json) VALUES(?,?,?)",
-                    saveAsset(file), title, serializedTags);
+            return insertLibraryItem(saveAsset(file), title, serializedTags, group);
         });
     }
 
-    void updateLibrary(long id, String name, List<String> tags) throws Exception {
+    long saveProjectImage(long id, boolean page, Long expected, String name, List<String> tags,
+            MaterialCategory category) throws SQLException {
+        long node = page ? adoptedMaterialNode(id, expected) : id;
+        long asset = number(visibleNodeAsset(node), "id");
+        return insertLibraryItem(asset, libraryName(name), libraryTags(tags), resolveMaterialCategory(category));
+    }
+
+    private long adoptedMaterialNode(long slide, Long expected) throws SQLException {
+        Object adopted = activeSlide(slide).get("selected_node_id");
+        if (!(adopted instanceof Number image)) {
+            throw new Problem(409, "请先在这一页采用一张图片。");
+        }
+        long node = image.longValue();
+        if (expected != null && expected != node) {
+            throw new Problem(409, "该页的采用图已变化，请重新打开收藏窗口。");
+        }
+        return node;
+    }
+
+    private long insertLibraryItem(long asset, String name, String tags, Long category) throws SQLException {
+        return db.insert("INSERT INTO library_items(asset_id,name,tags_json,category_id) VALUES(?,?,?,?)",
+                asset, name, tags, category);
+    }
+
+    private Long resolveMaterialCategory(MaterialCategory choice) throws SQLException {
+        if (choice == null) return null;
+        if (choice.id() != null && choice.newName() != null) {
+            throw new Problem(400, "请选择已有分类或填写新分类名。");
+        }
+        if (choice.id() != null) {
+            return number(db.one("SELECT id FROM library_categories WHERE id=?", choice.id()), "id");
+        }
+        if (choice.newName() == null) return null;
+        String name = choice.newName().strip();
+        if (name.isEmpty() || name.length() > 60) {
+            throw new Problem(400, "分类名称须在 1 到 60 个字符之间。");
+        }
+        db.execute("INSERT INTO library_categories(name) VALUES(?) ON CONFLICT(name) DO NOTHING", name);
+        return number(db.one("SELECT id FROM library_categories WHERE name=?", name), "id");
+    }
+
+    void updateLibrary(long id, String name, List<String> tags, MaterialCategory category) throws Exception {
         db.transaction(() -> {
             var previous = db.one("SELECT * FROM library_items WHERE id=? AND deleted_at IS NULL", id);
             String title = (String) previous.get("name");
@@ -392,7 +447,9 @@ final class Studio {
             if (tags != null) {
                 serializedTags = libraryTags(tags);
             }
-            db.execute("UPDATE library_items SET name=?, tags_json=? WHERE id=?", title, serializedTags, id);
+            Object group = category == null ? previous.get("category_id") : resolveMaterialCategory(category);
+            db.execute("UPDATE library_items SET name=?, tags_json=?, category_id=? WHERE id=?",
+                    title, serializedTags, group, id);
             return null;
         });
     }

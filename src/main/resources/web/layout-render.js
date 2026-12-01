@@ -1,0 +1,113 @@
+"use strict";
+
+const layoutWidth = 1600;
+const layoutHeight = 900;
+const layoutMinSize = 24;
+const layoutFont = '"Microsoft YaHei", "PingFang SC", sans-serif';
+
+function parsePageLayout(page) {
+    return page ? JSON.parse(page.layout_json ?? "[]") : [];
+}
+
+function layoutImageUrl(slide, asset, deck, version) {
+    if (version == null) return "/api/slides/" + slide + "/layout-images/" + asset;
+    return "/api" + versionPath(deck, version) + "/pages/" + slide + "/layout-images/" + asset;
+}
+
+function loadLayoutImage(url) {
+    return new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("有一张布局图片无法读取。"));
+        image.src = url;
+    });
+}
+
+function paintPageLayout(canvas, layers, images) {
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.scale(canvas.width / layoutWidth, canvas.height / layoutHeight);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, layoutWidth, layoutHeight);
+    for (const layer of layers) {
+        if (layer.type === "image") paintLayoutImage(ctx, layer, images.get(layer.assetId));
+        else paintLayoutText(ctx, layer);
+    }
+    ctx.restore();
+}
+
+function paintLayoutImage(ctx, layer, image) {
+    const { x, y, width, height } = layer;
+    if (!image) {
+        ctx.fillStyle = "#e5e7eb";
+        ctx.fillRect(x, y, width, height);
+        return;
+    }
+    const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const imageWidth = image.naturalWidth * scale;
+    const imageHeight = image.naturalHeight * scale;
+    ctx.drawImage(image, x + (width - imageWidth) / 2, y + (height - imageHeight) / 2, imageWidth, imageHeight);
+}
+
+function paintLayoutText(ctx, layer) {
+    const { x, y, width, height, fontSize, text, color } = layer;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, width, height);
+    ctx.clip();
+    ctx.font = "600 " + fontSize + "px " + layoutFont;
+    ctx.fillStyle = color;
+    ctx.textBaseline = "top";
+    const lines = text.split(/\r?\n/u).flatMap((line) => layoutTextLines(ctx, line, width));
+    for (const [index, line] of lines.entries()) {
+        const offset = index * fontSize * 1.25;
+        if (offset >= height) break;
+        ctx.fillText(line, x, y + offset);
+    }
+    ctx.restore();
+}
+
+function layoutTextLines(ctx, text, width) {
+    const lines = [];
+    let line = "";
+    const pieces = text.match(/[A-Za-z0-9_]+|\s+|[^A-Za-z0-9_\s]/gu) ?? [];
+    for (const piece of pieces) {
+        if (line && ctx.measureText(line + piece).width > width) {
+            lines.push(line.trimEnd());
+            line = "";
+        }
+        if (ctx.measureText(piece).width <= width || !piece.trim()) {
+            line += line ? piece : piece.trimStart();
+            continue;
+        }
+        for (const character of piece) {
+            if (line && ctx.measureText(line + character).width > width) {
+                lines.push(line);
+                line = "";
+            }
+            line += character;
+        }
+    }
+    lines.push(line);
+    return lines;
+}
+
+function pageLayoutPreview(page, layers, deck, version) {
+    const canvas = element("canvas", undefined, "layout-preview");
+    canvas.width = 640;
+    canvas.height = 360;
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", "第 " + page.position + " 页的可编辑布局预览");
+    const images = new Map();
+    paintPageLayout(canvas, layers, images);
+    const assets = new Set(layers.filter((layer) => layer.type === "image").map((layer) => layer.assetId));
+    const requests = [...assets].map(async (asset) => {
+        try {
+            images.set(asset, await loadLayoutImage(layoutImageUrl(page.source_slide_id, asset, deck, version)));
+        } catch (error) {
+            canvas.title = error.message;
+        }
+    });
+    void Promise.all(requests).then(() => paintPageLayout(canvas, layers, images));
+    return canvas;
+}

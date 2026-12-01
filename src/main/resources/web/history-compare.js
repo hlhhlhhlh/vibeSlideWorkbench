@@ -162,6 +162,11 @@ function showCompareSelection(context, pair) {
     headings.append(compareSideHeading("旧版", version.name, pair.previous),
         compareSideHeading("新版", target.name, pair.current));
     comparePageContent.append(headings, compareImageRow(context, pair));
+    const beforeLayout = parsePageLayout(pair.previous);
+    const afterLayout = parsePageLayout(pair.current);
+    if (beforeLayout.length || afterLayout.length) {
+        comparePageContent.append(compareLayoutRow(context, pair, beforeLayout, afterLayout));
+    }
     for (const [key, label] of compareFields) {
         if (pair.previous?.[key] || pair.current?.[key]) {
             comparePageContent.append(compareTextRow(label, pair.previous?.[key] ?? "", pair.current?.[key] ?? ""));
@@ -179,7 +184,7 @@ async function restoreComparedPage(context, pair) {
     if (context.restoring || !canRestoreComparedPage(context, pair)) return;
     const label = "第 " + pair.current.position + " 页";
     const version = context.detail.version;
-    const message = "将当前稿的" + label + "恢复到「" + version.name + "」？本页的文字要求、风格和采用图将替换为旧版。";
+    const message = "将当前稿的" + label + "恢复到「" + version.name + "」？本页的文字要求、布局、风格和采用图将替换为旧版。";
     if (!window.confirm(message)) return;
     const path = versionPath(context.deck, version.id) + "/pages/" + pair.id + "/restore";
     context.restoring = true;
@@ -216,6 +221,21 @@ function compareImageRow(context, pair) {
     images.append(comparePicture(context.deck, version, pair.previous, changes ? "removed" : ""),
         comparePicture(context.deck, context.detail.target.versionId, pair.current, changes ? "added" : ""));
     section.append(element("h3", "采用图"), images);
+    return section;
+}
+
+function compareLayoutRow(context, pair, before, after) {
+    const section = element("section", undefined, "compare-field");
+    const columns = element("div", undefined, "compare-pair");
+    const { version, target } = context.detail;
+    const sides = [[pair.previous, before, version.id, "removed"], [pair.current, after, target.versionId, "added"]];
+    for (const [page, layers, id, change] of sides) {
+        const panel = element("div", undefined, "compare-figure");
+        if (pair.change?.fields.includes("layout_json")) panel.dataset.change = change;
+        panel.append(layers.length ? pageLayoutPreview(page, layers, context.deck, id) : element("p", "没有布局草稿", "muted"));
+        columns.append(panel);
+    }
+    section.append(element("h3", "页面布局"), columns);
     return section;
 }
 

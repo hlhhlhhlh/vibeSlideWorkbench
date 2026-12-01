@@ -32,6 +32,14 @@ mvn package
 
 邀请使用同一局域网的 HTTP 地址，主机需保持工作台运行。若防火墙拦截，可在可信专用网络允许 Java 的入站访问。也可用 `SLIDEBRANCH_BIND` 手动指定主机网卡的私有 IPv4 地址。
 
+## 页面布局
+
+在页面标题旁点击「编辑布局」，可插入本页候选图或素材库图片。在 16:9 画布上拖动元素、拖右下角手柄缩放，也可以在右侧输入位置和尺寸。文字框支持修改内容、字号和颜色。
+
+「保存布局」保留可编辑草稿。点击「生成整页候选图」会保存布局，并将它渲染为 1600 × 900 PNG。采用该候选图后，即可走原有的 PPTX 或 PDF 导出流程。
+
+布局存在 `slides.layout_json`，保存项目版本时会随页面写入 `deck_version_slides.layout_json`。布局使用已有图片文件，回收站的清理会检查当前布局和历史布局对图片的引用。
+
 ## 版本管理
 
 在项目顶部点击「保存版本」，为当前稿创建命名版本。版本记录保存人、时间、项目风格、页面顺序、文字要求和各页采用图。
@@ -121,12 +129,16 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 ## 素材库后端接口
 
+素材库支持上传图片、保存页面采用图和保存当前预览的候选图。保存时可选择已有分类、当场新建分类或保留未分类。素材库支持按分类查看，素材卡片上的「整理」可修改分类、名称和标签。
+
 以下路径均以 `/api` 为前缀，写请求沿用 `X-SlideBranch: 1`。前端可在现有编辑器中接入这些接口。
 
 | 操作 | 请求 | 响应 / 行为 |
 | --- | --- | --- |
 | 上传素材 | `POST /library/upload?name=Logo&tag=brand&tag=logo`，请求体为 PNG/JPEG 原始字节 | 201，`{"id":...}`。名称可省略，默认“未命名素材”；标签可重复传 `tag`。中文参数需 URL 编码。最大 20 MB |
 | 列表和筛选 | `GET /library?q=Logo&tag=brand` | `{"items":[...]}`，按名称包含关系和标签精确匹配筛选，两个条件同时生效 |
+| 素材分类 | `GET /library/categories` | 返回自定义分类。素材列表可用 `category` 传分类 ID 或 `uncategorized` |
+| 保存项目图片 | `POST /slides/{slide}/save-material` 或 `POST /nodes/{node}/save-material` | 传 `name`、可选 `tags`、`category_id` 或 `category_name`。页面保存采用图，候选图保存指定节点，沿用原图片文件 |
 | 素材详情 | `GET /library/{item}` | 返回名称、`tags` 字符串数组、图片尺寸和 `usage_count` |
 | 素材图片 | `GET /library/{item}/image` | 返回原始图片，可作为缩略图或预览来源 |
 | 编辑名称、标签 | `PATCH /library/{item}`，如 `{"name":"公司 Logo","tags":["品牌","Logo"]}` | 返回更新后的详情，允许只提供一个字段；每个素材最多 20 个标签，每个标签最多 40 字符，重复标签自动去重 |
@@ -183,6 +195,6 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 首页项目卡片展示实际图片文件加导出文件的占用空间，包含回收站页面仍保留的文件，每个项目内部按文件去重。共享文件会分别计入引用它的项目，所有项目数字之和可能大于磁盘的实际总占用。数据库、设置与临时文件不计入此数字。
 
-数据库启动时迁移至版本 11。首次引入回收站时，旧库中已删除的项目和页面从升级时起保留 30 天。
+数据库启动时迁移至版本 12。已有页面从空布局开始，已有素材的分类会保留。首次引入回收站时，旧库中已删除的项目和页面从升级时起保留 30 天。
 
 设置中的“同时生图任务数”保存到本机 settings.properties，保存后立即生效，重启后保留。调小数值时已运行的任务继续完成，新任务等到空位后启动。GET /api/settings 返回 generationConcurrency，POST /api/settings 可传非负整数 generationConcurrency，旧调用省略该字段时保留原值。

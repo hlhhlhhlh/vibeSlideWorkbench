@@ -23,7 +23,7 @@ const state = {
     dragging: null,
     // 正在从素材库拖出的素材 ID，与页面排序拖拽互斥
     libraryDrag: null,
-    library: { open: false, all: [], items: [], tag: "", query: "", file: null },
+    library: { open: false, all: [], items: [], categories: [], category: "", tag: "", query: "" },
     pendingSaves: 0,
     saving: Promise.resolve()
 };
@@ -436,119 +436,6 @@ function renderDeckCost(costs) {
     label.title = "共 " + costs.job_count + " 次生成任务。金额为估算，失败和超时任务的实际费用以供应商为准。";
 }
 
-function libraryPath(withFilters) {
-    const params = new URLSearchParams();
-    if (withFilters && state.library.query) {
-        params.set("q", state.library.query);
-    }
-    if (withFilters && state.library.tag) {
-        params.set("tag", state.library.tag);
-    }
-    const text = params.toString();
-    return "/library" + (text ? "?" + text : "");
-}
-
-// 标签筛选项来自完整列表；有筛选条件时再取一次筛选结果
-async function loadLibrary() {
-    const all = (await api(libraryPath(false))).items;
-    let items = all;
-    if (state.library.query || state.library.tag) {
-        items = (await api(libraryPath(true))).items;
-    }
-    state.library.all = all;
-    state.library.items = items;
-    renderLibrary();
-}
-
-function setLibraryOpen(open) {
-    state.library.open = open;
-    $("library").hidden = !open;
-    $("workspace").classList.toggle("library-open", open);
-    $("library-button").setAttribute("aria-pressed", String(open));
-    if (open) {
-        void loadLibrary().catch((error) => toast(error.message));
-    }
-}
-
-function renderLibrary() {
-    const all = state.library.all;
-    $("library-count").textContent = all.length ? String(all.length) : "";
-    const tags = [...new Set(all.flatMap((item) => item.tags))].sort((a, b) => a.localeCompare(b, "zh-CN"));
-    if (state.library.tag && !tags.includes(state.library.tag)) {
-        tags.unshift(state.library.tag);
-    }
-    const filter = $("library-filter");
-    filter.replaceChildren();
-    filter.hidden = tags.length === 0;
-    for (const tag of ["", ...tags]) {
-        const chip = button(tag || "全部", () => {
-            state.library.tag = tag;
-            void loadLibrary().catch((error) => toast(error.message));
-        }, "chip");
-        chip.setAttribute("aria-pressed", String(state.library.tag === tag));
-        filter.append(chip);
-    }
-    const list = $("library-list");
-    list.replaceChildren();
-    if (state.library.items.length === 0) {
-        list.append(element("p", all.length ? "没有符合条件的素材。" : "还没有素材。点「上传」添加图片。", "muted gallery-empty"));
-    }
-    for (const item of state.library.items) {
-        const card = element("div", undefined, "library-card");
-        card.draggable = true;
-        card.title = item.name + "（拖到左侧页面加入候选图）";
-        const image = element("img", undefined, "thumb");
-        image.src = "/api/library/" + item.id + "/image";
-        image.alt = "";
-        image.loading = "lazy";
-        image.draggable = false;
-        const info = element("div", undefined, "library-info");
-        info.append(element("strong", item.name));
-        if (item.tags.length) {
-            const tagRow = element("span", undefined, "library-tags");
-            for (const tag of item.tags) {
-                tagRow.append(element("span", tag, "tag"));
-            }
-            info.append(tagRow);
-        }
-        const foot = element("span", undefined, "library-foot");
-        // 不便拖拽时（键盘、触屏）可直接加入当前页
-        foot.append(element("small", "拖入 " + item.usage_count + " 次", "muted"),
-            button("加入当前页", () => addMaterial(state.slide, item), "ghost small", state.slide === null, "plus"));
-        info.append(foot);
-        card.append(image, info);
-        card.ondragstart = (event) => {
-            state.libraryDrag = item;
-            event.dataTransfer.effectAllowed = "copy";
-            event.dataTransfer.setData("text/plain", item.name);
-            requestAnimationFrame(() => card.classList.add("dragging"));
-        };
-        card.ondragend = () => {
-            card.classList.remove("dragging");
-            clearDropMarks();
-            state.libraryDrag = null;
-        };
-        list.append(card);
-    }
-}
-
-function addMaterial(slideId, item) {
-    if (slideId === null || !state.data) {
-        return;
-    }
-    const index = state.data.slides.findIndex((slide) => slide.id === slideId);
-    void act(async () => {
-        await saveText();
-        await api("/slides/" + slideId + "/library", "POST", { item: item.id });
-        toast("已把「" + item.name + "」加入第 " + (index + 1) + " 页的候选图");
-        await loadLibrary().catch(() => {});
-    });
-}
-
-function readTags(text) {
-    return [...new Set(text.split(/[,，、;；\n]/).map((tag) => tag.trim()).filter(Boolean))];
-}
-
 function describe(node) {
     if (node.parent_id !== null) {
         return "由 #" + node.parent_id + " 修改：" + node.instruction;
@@ -801,18 +688,38 @@ function renderStage(slide, index, count, viewed) {
             void act(() => api(path, "DELETE"));
         }
     }, "ghost danger", false, "trash");
+    const saveMaterial = button("页面存为素材", () => materialFromPage(slide, index + 1), "ghost",
+        slide.selected_node_id === null, "deck");
+    saveMaterial.setAttribute("aria-label", "页面存为素材");
+    saveMaterial.title = slide.selected_node_id === null ? "先采用一张图片" : "把本页采用图存为素材";
     for (const item of [up, down, insert, remove]) {
         item.title = item.textContent;
     }
     toolbar.append(up, down, element("span", undefined, "toolbar-sep"), insert,
-        element("span", undefined, "toolbar-sep"), remove);
+        element("span", undefined, "toolbar-sep"), saveMaterial, remove);
     const actions = element("div", undefined, "page-actions");
     actions.append(toolbar);
     const title = element("div", undefined, "page-title");
     title.append(element("span", (index + 1) + " / " + count, "page-number"), element("h1", "第 " + (index + 1) + " 页"));
+    const editing = canEditProject();
+    const layers = parsePageLayout(slide);
+    if (editing || layers.length) {
+        const label = editing ? "编辑布局" : "查看布局";
+        const layout = button(label, () => void openPageLayout(state.deck, slide.id, index + 1), "ghost", false, "deck");
+        layout.title = label;
+        layout.setAttribute("aria-label", label);
+        title.append(layout);
+    }
     header.append(title);
     if (canEditProject()) header.append(actions);
     else header.append(element("span", "仅查看", "muted"));
+    if (!viewed && layers.length) {
+        const layout = pageLayoutPreview({ source_slide_id: slide.id, position: index + 1 }, layers, state.deck);
+        preview.classList.remove("empty");
+        layout.classList.add("layout-stage-preview");
+        preview.append(layout);
+        return;
+    }
     if (!viewed) {
         const empty = element("div", undefined, "empty-content");
         empty.append(emptyIcon("image"), element("h2", "还没有图片"),
@@ -849,6 +756,7 @@ function renderEditor(editor, slide, viewed) {
         return;
     }
     bar.append(adopt);
+    bar.append(button("图片存为素材", () => materialFromNode(viewed, slide), "ghost", false, "image"));
     if (!adopted) {
         bar.append(button("移入回收站", () => moveCandidateToTrash(viewed.id), "ghost", false, "trash"));
     }
@@ -1132,57 +1040,6 @@ $("style-form").onsubmit = (event) => {
         await api("/decks/" + state.deck + "/style", "POST", { style: $("deck-style").value });
         $("style-dialog").close();
     });
-};
-$("library-button").onclick = () => setLibraryOpen(!state.library.open);
-$("library-close").onclick = () => setLibraryOpen(false);
-$("library-add").onclick = () => $("library-input").click();
-$("library-input").onchange = () => {
-    const file = $("library-input").files[0];
-    $("library-input").value = "";
-    if (!file) {
-        return;
-    }
-    state.library.file = file;
-    $("library-file").textContent = file.name;
-    $("library-name").value = file.name.replace(/\.[^.]+$/, "").slice(0, 100) || "未命名素材";
-    $("library-tags").value = state.library.tag;
-    $("library-upload").hidden = false;
-    $("library-name").select();
-};
-$("library-cancel").onclick = () => {
-    state.library.file = null;
-    $("library-upload").hidden = true;
-};
-$("library-upload").onsubmit = (event) => {
-    event.preventDefault();
-    const file = state.library.file;
-    const tags = readTags($("library-tags").value);
-    if (!file) {
-        return;
-    }
-    if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
-        toast("最多 20 个标签，每个标签不超过 40 个字符");
-        return;
-    }
-    const params = new URLSearchParams({ name: $("library-name").value.trim() });
-    for (const tag of tags) {
-        params.append("tag", tag);
-    }
-    void act(async () => {
-        await api("/library/upload?" + params, "POST", file);
-        state.library.file = null;
-        $("library-upload").hidden = true;
-        toast("素材已上传");
-        await loadLibrary();
-    });
-};
-let searchTimer;
-$("library-search").oninput = () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-        state.library.query = $("library-search").value.trim();
-        void loadLibrary().catch((error) => toast(error.message));
-    }, 250);
 };
 $("add-slide").onclick = () => addSlide();
 window.addEventListener("hashchange", () => {

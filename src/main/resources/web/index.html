@@ -16,7 +16,11 @@
     <script src="/trash-candidate.js" defer></script>
     <script src="/history.js" defer></script>
     <script src="/history-diff.js" defer></script>
+    <link rel="stylesheet" href="/page-layout.css">
+    <script src="/layout-render.js" defer></script>
     <script src="/history-compare.js" defer></script>
+    <script src="/library.js" defer></script>
+    <script src="/page-layout.js" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -96,21 +100,8 @@
                 </span>
             </div>
             <input id="library-input" type="file" accept="image/png,image/jpeg" hidden>
-            <form id="library-upload" class="library-upload" hidden>
-                <p id="library-file" class="muted"></p>
-                <div class="field">
-                    <label for="library-name">名称</label>
-                    <input id="library-name" maxlength="100" required>
-                </div>
-                <div class="field">
-                    <label for="library-tags">标签</label>
-                    <input id="library-tags" maxlength="900" placeholder="用逗号分隔，例如：品牌, Logo">
-                </div>
-                <div class="dialog-actions">
-                    <button type="button" id="library-cancel" class="ghost">取消</button>
-                    <button type="submit" class="primary">上传素材</button>
-                </div>
-            </form>
+            <label for="library-category-filter" class="library-category-label">素材分类</label>
+            <select id="library-category-filter"><option value="">全部分类</option></select>
             <input id="library-search" type="search" maxlength="100" placeholder="按名称搜索" aria-label="按名称搜索素材">
             <div id="library-filter" class="tag-filter" aria-label="按标签筛选"></div>
             <p class="muted library-hint">把素材拖到左侧某一页，加入该页的候选图。</p>
@@ -196,6 +187,90 @@
             </div>
         </div>
     </main>
+    <dialog id="page-layout-dialog" aria-labelledby="layout-heading">
+        <div class="dialog-header">
+            <h2 id="layout-heading">编辑页面布局</h2>
+            <button id="layout-close" type="button" class="icon" aria-label="关闭页面布局"><span data-icon="close"></span></button>
+        </div>
+        <div id="layout-workspace" class="layout-workspace" hidden>
+            <div class="layout-stage">
+                <fieldset id="layout-tools" class="layout-tools">
+                    <button id="layout-candidates" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入候选图</button>
+                    <button id="layout-materials" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入素材</button>
+                    <button id="layout-add-text" type="button" class="ghost">添加文字框</button>
+                </fieldset>
+                <div id="layout-canvas-shell" class="layout-canvas-shell">
+                    <canvas id="layout-canvas" width="1600" height="900" role="img" aria-label="页面布局画布"></canvas>
+                    <div id="layout-selection" class="layout-selection" hidden>
+                        <span id="layout-resize" class="layout-resize" aria-hidden="true"></span>
+                    </div>
+                </div>
+                <div id="layout-sources" class="layout-sources" aria-label="可插入的图片" hidden></div>
+            </div>
+            <aside id="layout-inspector" class="layout-inspector" aria-label="元素设置">
+                <label for="layout-layer-list">布局元素</label>
+                <select id="layout-layer-list"><option value="">请选择元素</option></select>
+                <fieldset id="layout-properties" hidden>
+                    <div class="layout-fields">
+                        <label>横向位置<input id="layout-x" data-geometry="x" type="number" min="0" step="1"></label>
+                        <label>纵向位置<input id="layout-y" data-geometry="y" type="number" min="0" step="1"></label>
+                        <label>宽度<input id="layout-width" data-geometry="width" type="number" min="24" step="1"></label>
+                        <label>高度<input id="layout-height" data-geometry="height" type="number" min="24" step="1"></label>
+                    </div>
+                    <div id="layout-text-properties" hidden>
+                        <label class="layout-text-label" for="layout-text">文字内容</label>
+                        <textarea id="layout-text" rows="4" maxlength="360"></textarea>
+                        <div class="layout-fields">
+                            <label>字号<input id="layout-size" type="number" min="12" max="180" step="1"></label>
+                            <label>文字颜色<input id="layout-color" type="color"></label>
+                        </div>
+                    </div>
+                    <div class="layout-tools">
+                        <button id="layout-forward" type="button" class="ghost">上移一层</button>
+                        <button id="layout-backward" type="button" class="ghost">下移一层</button>
+                        <button id="layout-remove" type="button" class="ghost danger">删除元素</button>
+                    </div>
+                </fieldset>
+            </aside>
+        </div>
+        <div class="layout-footer">
+            <p id="layout-status" class="muted" role="status"></p>
+            <div id="layout-actions" class="layout-tools" hidden>
+                <button id="layout-generate" type="button" class="ghost">生成整页候选图</button>
+                <button id="layout-save" type="button" class="primary">保存布局</button>
+            </div>
+        </div>
+    </dialog>
+    <dialog id="material-dialog" aria-labelledby="material-heading">
+        <form id="material-form" class="settings-form">
+            <div class="dialog-header">
+                <h2 id="material-heading">存为素材</h2>
+                <button type="button" class="icon" data-close="material-dialog" aria-label="关闭素材设置"><span data-icon="close"></span></button>
+            </div>
+            <p id="material-origin" class="muted"></p>
+            <div class="field">
+                <label for="library-name">素材名称</label>
+                <input id="library-name" maxlength="100" required>
+            </div>
+            <div class="field">
+                <label for="material-category">保存到分类</label>
+                <select id="material-category"></select>
+            </div>
+            <div id="material-category-new" class="field" hidden>
+                <label for="material-category-name">新分类名称</label>
+                <input id="material-category-name" maxlength="60">
+            </div>
+            <div class="field">
+                <label for="library-tags">标签</label>
+                <input id="library-tags" maxlength="900" placeholder="用逗号分隔，例如：品牌, Logo">
+            </div>
+            <p id="material-status" class="muted" role="status"></p>
+            <div class="dialog-actions">
+                <button type="button" class="ghost" data-close="material-dialog">取消</button>
+                <button id="material-submit" type="submit" class="primary" disabled>保存素材</button>
+            </div>
+        </form>
+    </dialog>
     <dialog id="settings-dialog" aria-labelledby="settings-title">
         <form id="settings-form" class="settings-form">
             <div class="dialog-header">

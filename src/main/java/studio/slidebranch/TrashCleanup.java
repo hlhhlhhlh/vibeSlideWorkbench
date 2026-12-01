@@ -119,6 +119,10 @@ final class TrashCleanup {
                     AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN export_items i ON i.node_id=n.id
                         WHERE n.asset_id=a.id)
                     AND NOT EXISTS (SELECT 1 FROM deck_version_slides v WHERE v.asset_id=a.id)
+                    AND NOT EXISTS (SELECT 1 FROM slides s, json_each(s.layout_json) layer
+                        WHERE s.purged_at IS NULL AND layer.value->>'assetId'=a.id)
+                    AND NOT EXISTS (SELECT 1 FROM deck_version_slides v, json_each(v.layout_json) layer
+                        WHERE layer.value->>'assetId'=a.id)
                     AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN generation_jobs j ON j.source_node_id=n.id
                         WHERE n.asset_id=a.id AND j.status IN ('queued','running'))
                 """);

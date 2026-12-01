@@ -1896,18 +1896,17 @@ button.deck-delete:focus-visible {
     color: var(--accent);
     background: var(--accent-soft);
 }
-.library-upload {
-    display: grid;
-    gap: 8px;
-    padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
+.library-category-label {
+    color: var(--muted);
+    font-size: 12px;
 }
-.library-upload > p {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+#library-category-filter, #material-category {
+    min-width: 0;
+    width: 100%;
+}
+#material-origin, #material-status {
+    margin: 0;
+    overflow-wrap: anywhere;
 }
 .tag-filter {
     display: flex;
@@ -1941,8 +1940,10 @@ button.chip[aria-pressed="true"] {
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
-    cursor: grab;
     user-select: none;
+}
+.library-card[draggable="true"] {
+    cursor: grab;
 }
 .library-card:hover {
     border-color: var(--line-strong);
@@ -1981,7 +1982,17 @@ button.chip[aria-pressed="true"] {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 6px;
+}
+.library-category-badge {
+    width: fit-content;
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    overflow-wrap: anywhere;
 }
 .library-foot small {
     font-size: 12px;

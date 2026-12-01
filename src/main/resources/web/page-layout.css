@@ -1,0 +1,162 @@
+#page-layout-dialog {
+    width: min(1160px, calc(100% - 24px));
+    max-height: calc(100dvh - 24px);
+    padding: 18px;
+}
+.layout-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(210px, 250px);
+    align-items: start;
+    gap: 14px;
+}
+.layout-workspace.layout-view-only {
+    grid-template-columns: minmax(0, 1fr);
+}
+.layout-stage, .layout-inspector {
+    min-width: 0;
+}
+.layout-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.layout-stage > .layout-tools {
+    margin-bottom: 8px;
+}
+.layout-canvas-shell {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: white;
+}
+.layout-canvas-shell[data-editing="true"] {
+    touch-action: none;
+    cursor: default;
+}
+.layout-canvas-shell[data-dragging="true"] {
+    cursor: grabbing;
+}
+.layout-canvas-shell canvas, .layout-preview {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background: white;
+}
+.layout-selection {
+    position: absolute;
+    border: 2px solid #6d4bf5;
+    outline: 1px solid white;
+    pointer-events: none;
+}
+.layout-resize {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 14px;
+    height: 14px;
+    border: 2px solid white;
+    border-radius: 3px;
+    background: #6d4bf5;
+    pointer-events: auto;
+    cursor: nwse-resize;
+}
+.layout-inspector {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+#layout-properties {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.layout-inspector label {
+    font-size: 12px;
+}
+.layout-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.layout-fields label, .layout-text-label {
+    display: grid;
+    gap: 4px;
+}
+.layout-fields input, #layout-text, #layout-layer-list {
+    width: 100%;
+    min-width: 0;
+}
+#layout-text {
+    margin: 4px 0 8px;
+    resize: vertical;
+}
+.layout-sources {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+    max-height: 155px;
+    overflow-y: auto;
+    margin-top: 8px;
+    padding: 5px;
+}
+.layout-sources > p {
+    grid-column: 1 / -1;
+}
+.layout-source {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+    padding: 5px;
+}
+.layout-source img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    border-radius: 4px;
+    background: var(--bg);
+}
+.layout-source span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.layout-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+#layout-status {
+    min-height: 1.4em;
+    margin: 0;
+}
+#layout-actions {
+    margin-inline-start: auto;
+}
+.layout-preview {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.layout-stage-preview {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+@media (max-width: 720px) {
+    .layout-workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
