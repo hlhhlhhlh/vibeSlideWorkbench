@@ -27,6 +27,18 @@
 .layout-stage > .layout-tools {
     margin-bottom: 8px;
 }
+.layout-snap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-inline: 5px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+.layout-snap input {
+    width: auto;
+    margin: 0;
+}
 .layout-canvas-shell {
     position: relative;
     overflow: hidden;
@@ -47,6 +59,21 @@
     height: auto;
     aspect-ratio: 16 / 9;
     background: white;
+}
+.layout-guide {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    background: #e11d86;
+    box-shadow: 0 0 0 1px #ffffffb0;
+}
+.layout-guide-x {
+    inset-block: 0;
+    width: 1px;
+}
+.layout-guide-y {
+    inset-inline: 0;
+    height: 1px;
 }
 .layout-selection {
     position: absolute;
@@ -92,6 +119,13 @@
 .layout-fields label, .layout-text-label {
     display: grid;
     gap: 4px;
+}
+#layout-rect-properties {
+    display: grid;
+    gap: 4px;
+}
+#layout-background-note {
+    margin: 0;
 }
 .layout-fields input, #layout-text, #layout-layer-list {
     width: 100%;

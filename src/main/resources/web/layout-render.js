@@ -30,8 +30,18 @@ function paintPageLayout(canvas, layers, images) {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, layoutWidth, layoutHeight);
     for (const layer of layers) {
-        if (layer.type === "image") paintLayoutImage(ctx, layer, images.get(layer.assetId));
-        else paintLayoutText(ctx, layer);
+        switch (layer.type) {
+            case "image":
+                paintLayoutImage(ctx, layer, images.get(layer.assetId));
+                break;
+            case "text":
+                paintLayoutText(ctx, layer);
+                break;
+            case "rect":
+                ctx.fillStyle = layer.color;
+                ctx.fillRect(layer.x, layer.y, layer.width, layer.height);
+                break;
+        }
     }
     ctx.restore();
 }
@@ -43,7 +53,9 @@ function paintLayoutImage(ctx, layer, image) {
         ctx.fillRect(x, y, width, height);
         return;
     }
-    const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const horizontalScale = width / image.naturalWidth;
+    const verticalScale = height / image.naturalHeight;
+    const scale = layer.background ? Math.max(horizontalScale, verticalScale) : Math.min(horizontalScale, verticalScale);
     const imageWidth = image.naturalWidth * scale;
     const imageHeight = image.naturalHeight * scale;
     ctx.drawImage(image, x + (width - imageWidth) / 2, y + (height - imageHeight) / 2, imageWidth, imageHeight);

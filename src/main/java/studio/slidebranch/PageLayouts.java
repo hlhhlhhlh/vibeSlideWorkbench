@@ -104,7 +104,11 @@ final class PageLayouts {
         var layers = new JsonArray();
         for (var layer : input.getAsJsonArray()) {
             if (!layer.isJsonObject()) throw invalidLayer();
-            layers.add(normalizeLayer(layer.getAsJsonObject()));
+            var normalized = normalizeLayer(layer.getAsJsonObject());
+            if (normalized.has("background") && !layers.isEmpty()) {
+                throw new Problem(400, "底图只可放在最底层。");
+            }
+            layers.add(normalized);
         }
         return layers;
     }
@@ -120,17 +124,38 @@ final class PageLayouts {
         result.addProperty("width", integer(source, "width", MIN_SIZE, WIDTH - x));
         result.addProperty("height", integer(source, "height", MIN_SIZE, HEIGHT - y));
         switch (type) {
-            case "image" -> result.addProperty("assetId", integer(source, "assetId", 1, Long.MAX_VALUE));
+            case "image" -> {
+                result.addProperty("assetId", integer(source, "assetId", 1, Long.MAX_VALUE));
+                if (background(source)) {
+                    if (x != 0 || y != 0 || result.get("width").getAsInt() != WIDTH
+                            || result.get("height").getAsInt() != HEIGHT) {
+                        throw new Problem(400, "底图须铺满整个页面。");
+                    }
+                    result.addProperty("background", true);
+                }
+            }
             case "text" -> {
                 result.addProperty("text", text(source, "text", MAX_TEXT));
                 result.addProperty("fontSize", integer(source, "fontSize", 12, 180));
-                String color = text(source, "color", 7);
-                if (!color.matches("#[0-9a-fA-F]{6}")) throw invalidLayer();
-                result.addProperty("color", color.toLowerCase(java.util.Locale.ROOT));
+                result.addProperty("color", color(source));
             }
+            case "rect" -> result.addProperty("color", color(source));
             default -> throw invalidLayer();
         }
         return result;
+    }
+
+    private static boolean background(JsonObject source) {
+        var value = source.get("background");
+        if (value == null) return false;
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) throw invalidLayer();
+        return value.getAsBoolean();
+    }
+
+    private static String color(JsonObject source) {
+        String value = text(source, "color", 7);
+        if (!value.matches("#[0-9a-fA-F]{6}")) throw invalidLayer();
+        return value.toLowerCase(java.util.Locale.ROOT);
     }
 
     private static long integer(JsonObject item, String name, long min, long max) {

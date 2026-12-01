@@ -18,6 +18,7 @@
     <script src="/history-diff.js" defer></script>
     <link rel="stylesheet" href="/page-layout.css">
     <script src="/layout-render.js" defer></script>
+    <script src="/layout-editing.js" defer></script>
     <script src="/history-compare.js" defer></script>
     <script src="/library.js" defer></script>
     <script src="/page-layout.js" defer></script>
@@ -198,9 +199,15 @@
                     <button id="layout-candidates" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入候选图</button>
                     <button id="layout-materials" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入素材</button>
                     <button id="layout-add-text" type="button" class="ghost">添加文字框</button>
+                    <button id="layout-add-rect" type="button" class="ghost">添加矩形</button>
+                    <button id="layout-undo" type="button" class="ghost" title="Ctrl+Z">撤销</button>
+                    <button id="layout-redo" type="button" class="ghost" title="Ctrl+Y 或 Ctrl+Shift+Z">重做</button>
+                    <label class="layout-snap"><input id="layout-snap" type="checkbox" checked> 吸附对齐</label>
                 </fieldset>
                 <div id="layout-canvas-shell" class="layout-canvas-shell">
                     <canvas id="layout-canvas" width="1600" height="900" role="img" aria-label="页面布局画布"></canvas>
+                    <span id="layout-guide-x" class="layout-guide layout-guide-x" aria-hidden="true" hidden></span>
+                    <span id="layout-guide-y" class="layout-guide layout-guide-y" aria-hidden="true" hidden></span>
                     <div id="layout-selection" class="layout-selection" hidden>
                         <span id="layout-resize" class="layout-resize" aria-hidden="true"></span>
                     </div>
@@ -211,7 +218,8 @@
                 <label for="layout-layer-list">布局元素</label>
                 <select id="layout-layer-list"><option value="">请选择元素</option></select>
                 <fieldset id="layout-properties" hidden>
-                    <div class="layout-fields">
+                    <p id="layout-background-note" class="muted" hidden>底图已锁定在最底层。</p>
+                    <div id="layout-geometry-fields" class="layout-fields">
                         <label>横向位置<input id="layout-x" data-geometry="x" type="number" min="0" step="1"></label>
                         <label>纵向位置<input id="layout-y" data-geometry="y" type="number" min="0" step="1"></label>
                         <label>宽度<input id="layout-width" data-geometry="width" type="number" min="24" step="1"></label>
@@ -225,7 +233,9 @@
                             <label>文字颜色<input id="layout-color" type="color"></label>
                         </div>
                     </div>
+                    <label id="layout-rect-properties" hidden>填充颜色<input id="layout-rect-color" type="color"></label>
                     <div class="layout-tools">
+                        <button id="layout-duplicate" type="button" class="ghost">复制元素</button>
                         <button id="layout-forward" type="button" class="ghost">上移一层</button>
                         <button id="layout-backward" type="button" class="ghost">下移一层</button>
                         <button id="layout-remove" type="button" class="ghost danger">删除元素</button>

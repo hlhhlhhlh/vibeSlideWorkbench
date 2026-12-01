@@ -731,10 +731,10 @@ function renderStage(slide, index, count, viewed) {
     const image = picture(viewed.id);
     image.alt = "第 " + (index + 1) + " 页的图片 #" + viewed.id;
     preview.append(image);
-    renderEditor(editor, slide, viewed);
+    renderEditor(editor, slide, viewed, index + 1);
 }
 
-function renderEditor(editor, slide, viewed) {
+function renderEditor(editor, slide, viewed, position) {
     const path = "/slides/" + slide.id;
     const bar = element("div", undefined, "preview-bar");
     const caption = element("span", "#" + viewed.id + " · " + describe(viewed), "lineage");
@@ -756,6 +756,8 @@ function renderEditor(editor, slide, viewed) {
         return;
     }
     bar.append(adopt);
+    bar.append(button("用这张图排版", () => void openPageLayout(state.deck, slide.id, position, viewed),
+        "ghost", false, "deck"));
     bar.append(button("图片存为素材", () => materialFromNode(viewed, slide), "ghost", false, "image"));
     if (!adopted) {
         bar.append(button("移入回收站", () => moveCandidateToTrash(viewed.id), "ghost", false, "trash"));

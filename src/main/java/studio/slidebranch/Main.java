@@ -1051,7 +1051,7 @@ public final class Main {
             case "/app.css", "/page-layout.css" -> "text/css";
             case "/app.js", "/theme.js", "/accounts.js", "/trash.js", "/trash-preview.js",
                     "/trash-candidate.js", "/history.js", "/history-compare.js", "/history-diff.js",
-                    "/library.js", "/layout-render.js", "/page-layout.js" -> "text/javascript";
+                    "/library.js", "/layout-render.js", "/layout-editing.js", "/page-layout.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

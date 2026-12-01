@@ -12,17 +12,20 @@ const geometryFields = [...layoutProperties.querySelectorAll("[data-geometry]")]
 const maxLayoutLayers = 24;
 let layoutContext;
 
-async function openPageLayout(deck, slide, position) {
+async function openPageLayout(deck, slide, position, background = null) {
     if (layoutDialog.open) return;
     const context = {
         deck, slide, position, layers: [], selected: -1, images: new Map(), pendingImages: new Map(),
-        ready: false, busy: false, source: null, sourceRequest: 0, painting: false, drag: null
+        ready: false, busy: false, source: null, sourceRequest: 0, painting: false, drag: null,
+        history: new LayoutEditHistory(), propertyEdit: null
     };
     layoutContext = context;
     $("layout-heading").textContent = "第 " + position + " 页 · 页面布局";
     $("layout-close").disabled = false;
     $("layout-workspace").hidden = true;
     $("layout-actions").hidden = true;
+    $("layout-snap").checked = true;
+    showLayoutGuides();
     resetLayoutSources(context);
     layoutStatus.textContent = "正在加载页面布局…";
     layoutDialog.showModal();
@@ -40,6 +43,7 @@ async function openPageLayout(deck, slide, position) {
         }
         $("layout-workspace").hidden = false;
         layoutStatus.textContent = context.editing ? "" : "仅查看";
+        if (background && context.editing) putLayoutBackground(context, background);
         updateLayoutControls(context);
         scheduleLayoutPaint(context);
     } catch (error) {
@@ -85,11 +89,14 @@ function positionLayoutSelection(context) {
         layoutSelection.style.top = layer.y / layoutHeight * 100 + "%";
         layoutSelection.style.width = layer.width / layoutWidth * 100 + "%";
         layoutSelection.style.height = layer.height / layoutHeight * 100 + "%";
+        $("layout-resize").hidden = layer.background === true;
     }
 }
 
 function layoutLayerName(layer, index) {
+    if (layer.background) return (index + 1) + " · 底图（锁定）";
     if (layer.type === "image") return (index + 1) + " · 图片";
+    if (layer.type === "rect") return (index + 1) + " · 矩形";
     const description = layer.text.replace(/\s+/gu, " ").trim().slice(0, 26);
     return (index + 1) + " · " + (description || "文字框");
 }
@@ -112,14 +119,21 @@ function updateLayoutControls(context) {
     $("layout-workspace").classList.toggle("layout-view-only", !context.editing);
     layoutProperties.hidden = !layer || !context.editing;
     layoutProperties.disabled = !active;
-    $("layout-forward").disabled = context.selected >= context.layers.length - 1;
-    $("layout-backward").disabled = context.selected <= 0;
+    $("layout-forward").disabled = !layer || layer.background || context.selected >= context.layers.length - 1;
+    $("layout-backward").disabled = !layer || context.selected <= 0 || context.layers[context.selected - 1].background;
+    $("layout-duplicate").disabled = !layer || layer.background || context.layers.length >= maxLayoutLayers;
+    $("layout-remove").textContent = layer?.background ? "移除底图" : "删除元素";
     if (layer) updateLayoutFields(layer);
+    updateLayoutHistoryControls(context);
     positionLayoutSelection(context);
 }
 
 function updateLayoutFields(layer) {
     for (const field of geometryFields) field.value = layer[field.dataset.geometry];
+    $("layout-background-note").hidden = !layer.background;
+    $("layout-geometry-fields").hidden = layer.background === true;
+    $("layout-rect-properties").hidden = layer.type !== "rect";
+    if (layer.type === "rect") $("layout-rect-color").value = layer.color;
     $("layout-text-properties").hidden = layer.type !== "text";
     if (layer.type === "text") {
         $("layout-text").value = layer.text;
@@ -129,19 +143,74 @@ function updateLayoutFields(layer) {
 }
 
 function selectLayoutLayer(context, index) {
+    finishLayoutPropertyEdit(context);
     context.selected = index;
     updateLayoutControls(context);
 }
 
 function addLayoutLayer(context, layer) {
-    if (!canChangeLayout(context)) return;
-    if (context.layers.length >= maxLayoutLayers) {
-        layoutStatus.textContent = "每页最多可放 24 个布局元素。";
-        return;
-    }
+    if (!canChangeLayout(context) || !hasLayoutSpace(context)) return false;
+    const before = beginLayoutEdit(context);
     const offset = (context.layers.length % 6) * 35;
     context.layers.push({ ...layer, x: 100 + offset, y: 100 + offset });
     selectLayoutLayer(context, context.layers.length - 1);
+    commitLayoutEdit(context, before);
+    scheduleLayoutPaint(context);
+    return true;
+}
+
+function hasLayoutSpace(context) {
+    if (context.layers.length < maxLayoutLayers) return true;
+    layoutStatus.textContent = "每页最多可放 24 个布局元素。";
+    return false;
+}
+
+function putLayoutBackground(context, node) {
+    const replacing = context.layers[0]?.background === true;
+    if (!replacing && !hasLayoutSpace(context)) return;
+    const before = beginLayoutEdit(context);
+    const layer = { type: "image", x: 0, y: 0, width: layoutWidth, height: layoutHeight,
+        assetId: node.asset_id, background: true };
+    context.layers.splice(0, replacing ? 1 : 0, layer);
+    requestLayoutAsset(context, node.asset_id, "/api/nodes/" + node.id);
+    selectLayoutLayer(context, -1);
+    commitLayoutEdit(context, before);
+    layoutStatus.textContent = "已将候选图 #" + node.id + " 设为底图。";
+}
+
+function beginLayoutEdit(context) {
+    finishLayoutPropertyEdit(context);
+    return layoutEditSnapshot(context);
+}
+
+function commitLayoutEdit(context, before) {
+    context.history.record(before, layoutEditSnapshot(context));
+    updateLayoutHistoryControls(context);
+}
+
+function finishLayoutPropertyEdit(context) {
+    if (!context?.propertyEdit) return;
+    const before = context.propertyEdit;
+    context.propertyEdit = null;
+    commitLayoutEdit(context, before);
+}
+
+function updateLayoutHistoryControls(context) {
+    const active = canChangeLayout(context) && !context.drag;
+    const pending = context.propertyEdit && layoutChanged(context.propertyEdit, context);
+    $("layout-undo").disabled = !active || (!context.history.past.length && !pending);
+    $("layout-redo").disabled = !active || pending || !context.history.future.length;
+}
+
+function stepLayoutHistory(action) {
+    const context = layoutContext;
+    if (!canChangeLayout(context) || context.drag) return;
+    const before = beginLayoutEdit(context);
+    const next = context.history[action](before);
+    if (!next) return;
+    context.layers = next.layers;
+    selectLayoutLayer(context, next.selected);
+    layoutStatus.textContent = action === "undo" ? "已撤销。" : "已重做。";
     scheduleLayoutPaint(context);
 }
 
@@ -191,10 +260,10 @@ async function layoutSourceOptions(context, source) {
 
 function layoutSourceButton(context, item) {
     const control = button(undefined, () => {
-        if (!canChangeLayout(context)) return;
-        requestLayoutAsset(context, item.asset, item.path);
-        addLayoutLayer(context, { type: "image", assetId: item.asset, width: 560, height: 315 });
-        resetLayoutSources(context);
+        if (addLayoutLayer(context, { type: "image", assetId: item.asset, width: 560, height: 315 })) {
+            requestLayoutAsset(context, item.asset, item.path);
+            resetLayoutSources(context);
+        }
     }, "ghost layout-source");
     const image = element("img");
     image.src = item.thumb ?? item.path;
@@ -223,42 +292,72 @@ function updateSelectedLayer(context, layer, syncFields = true) {
     scheduleLayoutPaint(context);
 }
 
-function layoutPointer(event) {
-    const frame = layoutCanvas.getBoundingClientRect();
+function layoutPointer(event, frame = layoutCanvas.getBoundingClientRect()) {
     return { x: (event.clientX - frame.left) * layoutWidth / frame.width,
         y: (event.clientY - frame.top) * layoutHeight / frame.height };
 }
 
 function startLayoutDrag(event) {
     const context = layoutContext;
-    if (!canChangeLayout(context) || event.button !== 0) return;
+    if (!canChangeLayout(context) || context.drag || event.button !== 0) return;
     const point = layoutPointer(event);
     const resizing = event.target === $("layout-resize");
-    const index = resizing ? context.selected : context.layers.findLastIndex(({ x, y, width, height }) =>
-        point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height);
+    const index = resizing ? context.selected : context.layers.findLastIndex(({ x, y, width, height, background }) =>
+        !background && point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height);
     selectLayoutLayer(context, index);
-    if (index < 0) return;
-    context.drag = { point, layer: context.layers[index], pointer: event.pointerId, resizing };
+    if (index < 0 || context.layers[index].background) return;
+    context.drag = { point, layer: context.layers[index], pointer: event.pointerId, resizing,
+        before: layoutEditSnapshot(context) };
     layoutShell.setPointerCapture(event.pointerId);
     layoutShell.dataset.dragging = "true";
+    updateLayoutHistoryControls(context);
 }
 
 function moveLayoutDrag(event) {
     const context = layoutContext;
     const drag = context?.drag;
     if (!drag || drag.pointer !== event.pointerId || !canChangeLayout(context)) return;
-    const point = layoutPointer(event);
+    const frame = layoutCanvas.getBoundingClientRect();
+    const point = layoutPointer(event, frame);
     const dx = point.x - drag.point.x;
     const dy = point.y - drag.point.y;
     const layer = drag.resizing ? resizedLayer(drag.layer, drag.layer.width + dx, drag.layer.height + dy)
         : positionedLayer(drag.layer, drag.layer.x + dx, drag.layer.y + dy);
-    updateSelectedLayer(context, layer);
+    if (!$("layout-snap").checked || event.altKey) {
+        showLayoutGuides();
+        updateSelectedLayer(context, layer);
+        return;
+    }
+    const neighbors = context.layers.filter((other, index) => index !== context.selected && !other.background);
+    const precision = { x: layoutSnapPixels * layoutWidth / frame.width, y: layoutSnapPixels * layoutHeight / frame.height };
+    const snapped = snapLayoutLayer(layer, neighbors, drag.resizing, precision);
+    showLayoutGuides(snapped.x, snapped.y);
+    updateSelectedLayer(context, snapped.layer);
+}
+
+function showLayoutGuides(x = null, y = null) {
+    const vertical = $("layout-guide-x");
+    const horizontal = $("layout-guide-y");
+    vertical.hidden = x === null;
+    horizontal.hidden = y === null;
+    if (x !== null) vertical.style.left = x === layoutWidth ? "calc(100% - 1px)" : x / layoutWidth * 100 + "%";
+    if (y !== null) horizontal.style.top = y === layoutHeight ? "calc(100% - 1px)" : y / layoutHeight * 100 + "%";
 }
 
 function finishLayoutDrag(event) {
-    if (layoutContext?.drag?.pointer !== event.pointerId) return;
-    layoutContext.drag = null;
+    const context = layoutContext;
+    const drag = context?.drag;
+    if (drag?.pointer !== event.pointerId) return;
+    context.drag = null;
     delete layoutShell.dataset.dragging;
+    showLayoutGuides();
+    if (event.type === "pointercancel") {
+        context.layers = drag.before.layers;
+        updateLayoutControls(context);
+        scheduleLayoutPaint(context);
+    } else {
+        commitLayoutEdit(context, drag.before);
+    }
 }
 
 function arrangeLayoutLayer(direction) {
@@ -267,32 +366,57 @@ function arrangeLayoutLayer(direction) {
     const current = context.selected;
     const next = current + direction;
     if (current < 0 || next < 0 || next >= context.layers.length) return;
+    if (context.layers[current].background || context.layers[next].background) return;
+    const before = beginLayoutEdit(context);
     [context.layers[current], context.layers[next]] = [context.layers[next], context.layers[current]];
     selectLayoutLayer(context, next);
+    commitLayoutEdit(context, before);
+    scheduleLayoutPaint(context);
+}
+
+function duplicateLayoutLayer() {
+    const context = layoutContext;
+    const layer = context?.layers[context.selected];
+    if (!canChangeLayout(context) || !layer || layer.background || !hasLayoutSpace(context)) return;
+    const before = beginLayoutEdit(context);
+    const offset = 28;
+    const x = layer.x + (layer.x + layer.width + offset <= layoutWidth ? offset : -offset);
+    const y = layer.y + (layer.y + layer.height + offset <= layoutHeight ? offset : -offset);
+    const index = context.selected + 1;
+    context.layers.splice(index, 0, positionedLayer(layer, x, y));
+    selectLayoutLayer(context, index);
+    commitLayoutEdit(context, before);
     scheduleLayoutPaint(context);
 }
 
 function changeLayoutGeometry(field) {
     const context = layoutContext;
     const layer = context?.layers[context.selected];
-    if (!canChangeLayout(context) || !layer) return;
+    if (!canChangeLayout(context) || !layer || layer.background) return;
     const value = field.valueAsNumber;
     if (!Number.isFinite(value)) {
         updateLayoutFields(layer);
         return;
     }
+    const before = beginLayoutEdit(context);
     const changed = { ...layer, [field.dataset.geometry]: value };
     const positioned = positionedLayer(layer, changed.x, changed.y);
     updateSelectedLayer(context, resizedLayer(positioned, changed.width, changed.height));
+    commitLayoutEdit(context, before);
 }
 
-function changeLayoutText(property, value) {
+function changeLayoutProperty(property, value, continuous = false) {
     const context = layoutContext;
     const layer = context?.layers[context.selected];
-    if (!canChangeLayout(context) || layer?.type !== "text") return;
+    if (!canChangeLayout(context) || !layer) return;
+    if (layer.type !== "text" && !(layer.type === "rect" && property === "color")) return;
+    const before = continuous ? layoutEditSnapshot(context) : beginLayoutEdit(context);
+    if (continuous) context.propertyEdit ??= before;
     const updated = { ...layer, [property]: value };
     updateSelectedLayer(context, updated, false);
     layoutLayerList.selectedOptions[0].textContent = layoutLayerName(updated, context.selected);
+    if (continuous) updateLayoutHistoryControls(context);
+    else commitLayoutEdit(context, before);
 }
 
 async function saveLayoutDraft(context) {
@@ -318,7 +442,8 @@ async function layoutPng(context) {
 
 async function submitPageLayout(generate) {
     const context = layoutContext;
-    if (!canChangeLayout(context)) return;
+    if (!canChangeLayout(context) || context.drag) return;
+    finishLayoutPropertyEdit(context);
     context.busy = true;
     resetLayoutSources(context);
     updateLayoutControls(context);
@@ -365,7 +490,16 @@ layoutDialog.onclose = () => {
     if (layoutDialog.open) return;
     layoutContext = null;
     delete layoutShell.dataset.dragging;
+    showLayoutGuides();
 };
+layoutDialog.addEventListener("keydown", (event) => {
+    if ((!event.ctrlKey && !event.metaKey) || event.altKey
+            || event.target.closest("textarea, input:not([type=checkbox])")) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    event.preventDefault();
+    stepLayoutHistory(key === "y" || event.shiftKey ? "redo" : "undo");
+});
 
 $("layout-candidates").onclick = () => void showLayoutSources("candidates");
 $("layout-materials").onclick = () => void showLayoutSources("materials");
@@ -373,14 +507,20 @@ $("layout-add-text").onclick = () => {
     const context = layoutContext;
     if (!canChangeLayout(context)) return;
     resetLayoutSources(context);
-    const count = context.layers.length;
-    addLayoutLayer(context, { type: "text", text: "输入文字", width: 640, height: 168,
-        fontSize: 54, color: "#172033" });
-    if (context.layers.length > count) {
+    if (addLayoutLayer(context, { type: "text", text: "输入文字", width: 640, height: 168,
+        fontSize: 54, color: "#172033" })) {
         $("layout-text").focus();
         $("layout-text").select();
     }
 };
+$("layout-add-rect").onclick = () => {
+    const context = layoutContext;
+    if (!canChangeLayout(context)) return;
+    resetLayoutSources(context);
+    addLayoutLayer(context, { type: "rect", width: 420, height: 136, color: "#ffffff" });
+};
+$("layout-undo").onclick = () => stepLayoutHistory("undo");
+$("layout-redo").onclick = () => stepLayoutHistory("redo");
 layoutLayerList.onchange = () => {
     if (canChangeLayout(layoutContext)) {
         selectLayoutLayer(layoutContext, layoutLayerList.value === "" ? -1 : Number(layoutLayerList.value));
@@ -397,20 +537,25 @@ layoutShell.ondblclick = () => {
     }
 };
 for (const field of geometryFields) field.onchange = () => changeLayoutGeometry(field);
-$("layout-text").oninput = (event) => changeLayoutText("text", event.target.value);
-$("layout-color").oninput = (event) => changeLayoutText("color", event.target.value);
+for (const [id, property] of [["layout-text", "text"], ["layout-color", "color"], ["layout-rect-color", "color"]]) {
+    $(id).oninput = (event) => changeLayoutProperty(property, event.target.value, true);
+    $(id).onblur = () => finishLayoutPropertyEdit(layoutContext);
+}
 $("layout-size").onchange = (event) => {
     const value = clampLayout(event.target.valueAsNumber || 54, 12, 180);
     event.target.value = value;
-    changeLayoutText("fontSize", value);
+    changeLayoutProperty("fontSize", value);
 };
 $("layout-forward").onclick = () => arrangeLayoutLayer(1);
 $("layout-backward").onclick = () => arrangeLayoutLayer(-1);
+$("layout-duplicate").onclick = duplicateLayoutLayer;
 $("layout-remove").onclick = () => {
     const context = layoutContext;
     if (!canChangeLayout(context) || context.selected < 0) return;
+    const before = beginLayoutEdit(context);
     context.layers.splice(context.selected, 1);
     selectLayoutLayer(context, -1);
+    commitLayoutEdit(context, before);
     scheduleLayoutPaint(context);
 };
 $("layout-save").onclick = () => void submitPageLayout(false);
