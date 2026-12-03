@@ -66,6 +66,10 @@ final class TrashCleanup {
                     SELECT e.id FROM exports e JOIN decks d ON d.id=e.deck_id WHERE d.purged_at IS NOT NULL)
                 """);
         db.execute("DELETE FROM project_activity WHERE deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)");
+        db.execute("""
+                UPDATE exports SET layout_snapshot_json=NULL
+                WHERE layout_snapshot_json IS NOT NULL AND deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)
+                """);
         db.execute("DELETE FROM deck_versions WHERE deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)");
         markUnreferencedImages();
     }
@@ -127,6 +131,8 @@ final class TrashCleanup {
                         WHERE d.purged_at IS NULL AND layer.value->>'assetId'=a.id)
                     AND NOT EXISTS (SELECT 1 FROM deck_versions v, json_each(v.master_layout_json) layer
                         WHERE layer.value->>'assetId'=a.id)
+                    AND NOT EXISTS (SELECT 1 FROM exports e, json_each(e.layout_snapshot_json) p, json_each(p.value) layer
+                        WHERE e.status IN ('queued','running') AND layer.value->>'assetId'=a.id)
                     AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN generation_jobs j ON j.source_node_id=n.id
                         WHERE n.asset_id=a.id AND j.status IN ('queued','running'))
                 """);

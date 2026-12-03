@@ -14,6 +14,7 @@ final class LocalSettings {
     private final Path file;
     private Properties saved = new Properties();
     private String savedKey = "";
+    private String savedLayoutKey = "";
 
     LocalSettings(Path directory) throws Exception {
         file = directory.resolve("settings.properties");
@@ -21,12 +22,14 @@ final class LocalSettings {
             try (var input = Files.newInputStream(file)) {
                 saved.load(input);
             }
-            String encrypted = saved.getProperty("rightapiKey", "");
-            if (!encrypted.isEmpty()) {
-                byte[] plain = protect(Base64.getDecoder().decode(encrypted), false);
-                savedKey = new String(plain, StandardCharsets.UTF_8);
-            }
+            savedKey = readKey("rightapiKey");
+            savedLayoutKey = readKey("layoutKey");
         }
+    }
+
+    private String readKey(String key) throws Exception {
+        String encrypted = saved.getProperty(key, "");
+        return encrypted.isEmpty() ? "" : new String(protect(Base64.getDecoder().decode(encrypted), false), StandardCharsets.UTF_8);
     }
 
     synchronized Images images() {
@@ -49,13 +52,25 @@ final class LocalSettings {
         return Integer.parseInt(saved.getProperty("generationConcurrency", "4"));
     }
 
-    synchronized Map<String,Object> view() {
-        return Map.of("model", model(), "size", size(), "savedKey", !savedKey.isEmpty(),
-                "environmentKey", !Images.environment("RIGHTAPI_KEY", "").isEmpty(),
-                "generationConcurrency", generationConcurrency());
+    synchronized LayoutModel.Config layoutModel() {
+        String key = savedLayoutKey.isEmpty() ? Images.environment("LAYOUT_API_KEY", "") : savedLayoutKey;
+        return new LayoutModel.Config(saved.getProperty("layoutBase", Images.environment("LAYOUT_API_BASE", "")),
+                saved.getProperty("layoutModel", Images.environment("LAYOUT_MODEL", "")), key);
     }
 
-    synchronized void save(String model, String size, String replacement, boolean remove, int concurrency) throws Exception {
+    synchronized Map<String,Object> view() {
+        var layout = layoutModel();
+        return Map.of("model", model(), "size", size(), "savedKey", !savedKey.isEmpty(),
+                "environmentKey", !Images.environment("RIGHTAPI_KEY", "").isEmpty(),
+                "generationConcurrency", generationConcurrency(), "layoutBase", layout.base(), "layoutModel", layout.model(),
+                "savedLayoutKey", !savedLayoutKey.isEmpty(),
+                "environmentLayoutKey", !Images.environment("LAYOUT_API_KEY", "").isEmpty());
+    }
+
+    record LayoutUpdate(String base, String model, String replacement, boolean remove) {}
+
+    synchronized void save(String model, String size, String replacement, boolean remove, int concurrency,
+            LayoutUpdate layout) throws Exception {
         if (concurrency < 0) {
             throw new Problem(400, "并发任务数须为非负整数，0 表示不限。");
         }
@@ -79,18 +94,8 @@ final class LocalSettings {
         next.setProperty("model", model);
         next.setProperty("size", size);
         next.setProperty("generationConcurrency", Integer.toString(concurrency));
-        String nextKey = savedKey;
-        if (remove) {
-            next.remove("rightapiKey");
-            nextKey = "";
-        } else if (!replacement.isEmpty()) {
-            if (!replacement.matches("[!-~]{1,1024}")) {
-                throw new Problem(400, "密钥格式无效。");
-            }
-            byte[] encrypted = protect(replacement.getBytes(StandardCharsets.UTF_8), true);
-            next.setProperty("rightapiKey", Base64.getEncoder().encodeToString(encrypted));
-            nextKey = replacement;
-        }
+        String nextKey = updateKey(next, "rightapiKey", savedKey, replacement, remove);
+        String nextLayoutKey = layout == null ? savedLayoutKey : updateLayout(next, layout);
         Path temp = Files.createTempFile(file.getParent(), "settings-", ".tmp");
         try {
             try (var output = Files.newOutputStream(temp)) {
@@ -102,6 +107,30 @@ final class LocalSettings {
         }
         saved = next;
         savedKey = nextKey;
+        savedLayoutKey = nextLayoutKey;
+    }
+
+    private String updateLayout(Properties next, LayoutUpdate layout) throws Exception {
+        if (!layout.base().isBlank()) LayoutModel.modelEndpoint(layout.base());
+        if (!layout.model().isBlank() && !layout.model().matches("[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}")) {
+            throw new Problem(400, "请输入有效的文本模型名称。");
+        }
+        next.setProperty("layoutBase", layout.base());
+        next.setProperty("layoutModel", layout.model());
+        return updateKey(next, "layoutKey", savedLayoutKey, layout.replacement(), layout.remove());
+    }
+
+    private static String updateKey(Properties next, String name, String current, String replacement, boolean remove)
+            throws Exception {
+        if (remove) {
+            next.remove(name);
+            return "";
+        }
+        if (replacement.isEmpty()) return current;
+        if (!replacement.matches("[!-~]{1,1024}")) throw new Problem(400, "密钥格式无效。");
+        byte[] encrypted = protect(replacement.getBytes(StandardCharsets.UTF_8), true);
+        next.setProperty(name, Base64.getEncoder().encodeToString(encrypted));
+        return replacement;
     }
 
     private static byte[] protect(byte[] input, boolean encrypt) throws Exception {

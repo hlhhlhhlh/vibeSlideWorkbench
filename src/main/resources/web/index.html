@@ -24,6 +24,7 @@
     <script src="/library.js" defer></script>
     <script src="/page-layout.js" defer></script>
     <script src="/deck-master.js" defer></script>
+    <script src="/layout-generation.js" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -55,7 +56,7 @@
         <div class="home-inner">
             <div class="home-head">
                 <h1>演示稿工作台</h1>
-                <p class="muted">每页一张整图。写下文字生成图片，再用一句话修改。</p>
+                <p class="muted">用页面要求生成可编辑布局，导出后可在 PowerPoint 里继续修改。</p>
             </div>
             <div class="home-actions">
                 <button id="home-new" type="button" class="home-action accent">
@@ -87,11 +88,12 @@
             <div class="panel-header">
                 <h2>页面 <span id="slide-count" class="count"></span></h2>
                 <span class="panel-actions">
-                    <button id="generate-all" class="ghost small" type="button" disabled title="为所有页面一次生成图片"><span data-icon="sparkle"></span><span>全部生成</span></button>
+                    <button id="generate-all" class="ghost small" type="button" disabled title="为已填写内容的页面生成可编辑布局"><span data-icon="sparkle"></span><span>全部生成布局</span></button>
                     <button id="add-slide" class="icon" aria-label="添加页面" title="添加页面" disabled><span data-icon="plus"></span></button>
                 </span>
             </div>
             <div id="batch-progress" class="batch-status" role="status" aria-live="polite" hidden></div>
+            <p id="layout-generation-status" class="muted layout-generation-status" role="status" hidden></p>
             <div id="slides" class="slides"></div>
             <button id="trash-button" class="trash-button ghost" type="button" disabled><span data-icon="trash"></span><span>回收站</span></button>
         </aside>
@@ -133,7 +135,7 @@
                     </div>
                     <div class="field">
                         <label for="text-required">必须出现的文字</label>
-                        <textarea id="text-required" maxlength="4000" placeholder="标题、数字或要点，会原样出现在图上"></textarea>
+                        <textarea id="text-required" maxlength="4000" placeholder="需保留的标题、数字或要点"></textarea>
                     </div>
                     <div class="field">
                         <label for="text-style">本页风格</label>
@@ -141,15 +143,21 @@
                     </div>
                     <button type="button" id="deck-style-link" class="link"></button>
                     <div class="submit-row">
-                        <div id="text-count" class="count-picker" role="group" aria-label="生成张数"></div>
-                        <button type="submit" class="primary"><span data-icon="sparkle"></span><span id="text-submit-label">生成图片</span></button>
+                        <button id="text-submit" type="submit" class="primary"><span data-icon="sparkle"></span><span id="text-submit-label">生成可编辑页面</span></button>
+                    </div>
+                    <div class="submit-row">
+                        <div id="text-count" class="count-picker" role="group" aria-label="生图张数"></div>
+                        <button id="generate-image" type="button" class="ghost"><span id="image-submit-label">生成候选图</span></button>
                     </div>
                 </form>
             </section>
             <section class="card">
                 <div class="panel-header">
                     <h2>图片 <span id="version-count" class="count"></span></h2>
-                    <button id="upload-button" class="ghost" type="button" disabled><span data-icon="upload"></span><span>上传</span></button>
+                    <span class="panel-actions">
+                        <button id="generate-images-all" class="ghost small" type="button" disabled>全部生图</button>
+                        <button id="upload-button" class="ghost" type="button" disabled><span data-icon="upload"></span><span>上传</span></button>
+                    </span>
                     <input id="upload-input" type="file" accept="image/png,image/jpeg" hidden>
                 </div>
                 <div id="gallery" class="gallery"></div>
@@ -315,9 +323,26 @@
     <dialog id="settings-dialog" aria-labelledby="settings-title">
         <form id="settings-form" class="settings-form">
             <div class="dialog-header">
-                <h2 id="settings-title">本机绘图设置</h2>
+                <h2 id="settings-title">模型设置</h2>
                 <button type="button" class="icon" data-close="settings-dialog" aria-label="关闭"><span data-icon="close"></span></button>
             </div>
+            <details id="settings-layout">
+                <summary>组件生成（文本模型）</summary>
+                <div class="field">
+                    <label for="settings-layout-base">文本模型 API 地址</label>
+                    <input id="settings-layout-base" type="url" maxlength="500" placeholder="https://服务地址/v1">
+                </div>
+                <div class="field">
+                    <label for="settings-layout-model">文本模型名称</label>
+                    <input id="settings-layout-model" maxlength="120">
+                </div>
+                <div class="field">
+                    <label for="settings-layout-key">文本模型密钥</label>
+                    <input id="settings-layout-key" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="settings-layout-key-state">
+                    <small id="settings-layout-key-state"></small>
+                </div>
+                <label id="settings-layout-remove-row" hidden><input id="settings-layout-remove" type="checkbox"> 移除已保存的文本模型密钥</label>
+            </details>
             <div class="field">
                 <label for="settings-key">RightAPI 密钥</label>
                 <input id="settings-key" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="settings-key-state">
@@ -363,7 +388,7 @@
                 <button type="button" class="icon" data-close="style-dialog" aria-label="关闭"><span data-icon="close"></span></button>
             </div>
             <div class="field">
-                <label for="deck-style">所有页面生成图片时共用的风格</label>
+                <label for="deck-style">所有页面生成时共用的风格</label>
                 <textarea id="deck-style" maxlength="4000" placeholder="例如：米白底、深绿色文字、留白充足"></textarea>
             </div>
             <div class="dialog-actions">
@@ -480,7 +505,7 @@
             <button class="icon" data-close="exports-dialog" aria-label="关闭"><span data-icon="close"></span></button>
         </div>
         <div class="export-actions">
-            <button id="export-pptx" class="export-option"><span data-icon="slides"></span><strong>PPTX</strong><small>可在 PowerPoint 中编辑页序</small></button>
+            <button id="export-pptx" class="export-option"><span data-icon="slides"></span><strong>可编辑 PPTX</strong><small>可在 PowerPoint 中改文字、移动和缩放组件</small></button>
             <button id="export-pdf" class="export-option"><span data-icon="file"></span><strong>PDF</strong><small>适合分享和打印</small></button>
         </div>
         <div id="master-export-tools" class="layout-tools" hidden>

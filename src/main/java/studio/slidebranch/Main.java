@@ -55,6 +55,7 @@ public final class Main {
     private final ProjectTimeline timeline;
     private final ProjectPages pages;
     private final PageLayouts layouts;
+    private final LayoutGeneration layoutGeneration;
     private final DeckMasters masters;
     private final Executor requests;
     private URI shareAddress;
@@ -70,6 +71,7 @@ public final class Main {
         timeline = new ProjectTimeline(studio.db, accounts);
         pages = new ProjectPages(studio, accounts, activity);
         layouts = new PageLayouts(studio, accounts);
+        layoutGeneration = new LayoutGeneration(studio, accounts, layouts);
         masters = new DeckMasters(studio, accounts, layouts);
         trash = new Trash(studio, accounts, trashCleanup, activity);
         history = new ProjectHistory(studio, accounts, trashCleanup, activity);
@@ -246,13 +248,23 @@ public final class Main {
                     }
                     concurrency = Integer.parseInt(value.getAsString());
                 }
-                studio.settings.save(field(data, "model", 100), field(data, "size", 20), replacement, remove, concurrency);
+                studio.settings.save(field(data, "model", 100), field(data, "size", 20), replacement, remove, concurrency,
+                        layoutModelUpdate(data));
                 studio.images = studio.settings.images();
                 json(exchange, 200, Map.of("provider", studio.images.provider(), "model", studio.images.model()));
             }
             return;
         }
         throw new Problem(404, "地址不存在。");
+    }
+
+    private static LocalSettings.LayoutUpdate layoutModelUpdate(JsonObject data) {
+        if (!data.has("layoutBase")) return null;
+        boolean remove = data.has("removeLayoutKey") && booleanField(data, "removeLayoutKey");
+        String base = optionalText(data, "layoutBase");
+        if (base.length() > 500) throw new Problem(400, "组件生成的接口地址过长。");
+        String key = data.has("layoutKey") ? optionalText(data, "layoutKey") : "";
+        return new LocalSettings.LayoutUpdate(base, optionalText(data, "layoutModel"), key, remove);
     }
 
     private void trashRoute(HttpExchange exchange, String method, String path, Accounts.User user) throws Exception {
@@ -565,6 +577,15 @@ public final class Main {
             return;
         }
         if (resource.equals("slides")) {
+            if (method.equals("POST") && action.equals("generate-layout")) {
+                var data = body(exchange);
+                Long revision = optionalId(data, "edit_revision");
+                if (revision == null) throw new Problem(400, "请刷新后再生成页面。");
+                boolean replace = data.has("replace") && booleanField(data, "replace");
+                long updated = layoutGeneration.generate(user, id, revision, replace);
+                json(exchange, 200, Map.of("edit_revision", updated));
+                return;
+            }
             if (method.equals("POST") && action.equals("rendered-master")) {
                 var query = queryParameters(exchange);
                 var target = new DeckMasters.RenderTarget(queryId(query, "revision"), queryId(query, "master"), queryId(query, "page"));
@@ -612,7 +633,7 @@ public final class Main {
     private static boolean booleanField(JsonObject data, String key) {
         var value = data.get(key);
         if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
-            throw new Problem(400, "母版启用状态无效。");
+            throw new Problem(400, "布尔设置无效。");
         }
         return value.getAsBoolean();
     }
@@ -1105,7 +1126,7 @@ public final class Main {
             case "/app.js", "/theme.js", "/accounts.js", "/trash.js", "/trash-preview.js",
                     "/trash-candidate.js", "/history.js", "/history-compare.js", "/history-diff.js",
                     "/library.js", "/layout-render.js", "/layout-editing.js", "/page-layout.js",
-                    "/layout-shapes.js", "/deck-master.js" -> "text/javascript";
+                    "/layout-shapes.js", "/deck-master.js", "/layout-generation.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

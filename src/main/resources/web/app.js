@@ -377,8 +377,9 @@ function addSlide(after = null) {
     });
 }
 
-// 预览默认显示采用的图片；还没采用时显示最新的一张
+// 优先预览页面布局；纯图片页沿用采用图或最新候选图。
 function defaultNode(slide) {
+    if (parsePageLayout(slide).length) return null;
     if (slide.selected_node_id !== null) {
         return slide.selected_node_id;
     }
@@ -517,12 +518,13 @@ function render() {
     $("style-button").disabled = !data || !editing;
     $("master-button").disabled = !data;
     $("trash-button").disabled = !data || !editing;
-    if (!editing) $("generate-all").disabled = true;
+    if (!editing) $("generate-images-all").disabled = true;
     $("members-button").hidden = !(data?.access === "owner" && data.deck.owner_id != null);
     $("slide-count").textContent = data ? String(slides.length) : "";
     renderSlides(slides);
     renderStage(slide, index, slides.length, viewed);
     renderText(slide);
+    renderLayoutGeneration(data, editing);
     renderGallery(slide, nodes, jobs);
     renderExports(data?.exports ?? [], slides);
     renderDeckCost(data?.costs);
@@ -724,9 +726,9 @@ function renderStage(slide, index, count, viewed) {
     }
     if (!viewed) {
         const empty = element("div", undefined, "empty-content");
-        empty.append(emptyIcon("image"), element("h2", "还没有图片"),
-            element("p", canEditProject() ? "在右侧写下这页的文字，点「生成图片」，或上传一张图片。"
-                : "项目成员还未为这一页添加图片。", "empty-summary"));
+        empty.append(emptyIcon("slides"), element("h2", "空白页"),
+            element("p", canEditProject() ? "在右侧填写内容，再点「生成可编辑页面」。"
+                : "这页还没有内容。", "empty-summary"));
         preview.append(empty);
         return;
     }
@@ -911,14 +913,14 @@ function renderExports(exports, slides) {
     const list = $("export-list");
     list.replaceChildren();
     const missing = slides.flatMap((slide, index) => slide.selected_node_id === null ? [index + 1] : []);
-    const disabled = !canEditProject() || slides.length === 0 || missing.length > 0 || masterRenderInProgress();
+    const disabled = !canEditProject() || slides.length === 0 || masterRenderInProgress();
     $("export-pptx").disabled = disabled;
-    $("export-pdf").disabled = disabled;
+    $("export-pdf").disabled = disabled || missing.length > 0;
     renderMasterExportControls(slides);
     if (slides.length === 0) {
         list.append(element("p", "新建页面并为每页采用一张图片后即可导出。", "muted"));
     } else if (missing.length > 0) {
-        list.append(element("p", "第 " + missing.join("、") + " 页还没有采用图片。", "muted"));
+        list.append(element("p", "导出 PDF 前，请为第 " + missing.join("、") + " 页采用图片。", "muted"));
     } else if (exports.length === 0) {
         list.append(element("p", "暂无导出记录。", "muted"));
     }
@@ -966,6 +968,13 @@ const openSettings = async () => {
             hint = "正在使用环境变量中的密钥。填写后优先使用本机设置。";
         }
         $("settings-key-state").textContent = hint;
+        $("settings-layout").open = !settings.layoutBase || !settings.layoutModel;
+        $("settings-layout-base").value = settings.layoutBase;
+        $("settings-layout-model").value = settings.layoutModel;
+        $("settings-layout-key").disabled = false;
+        $("settings-layout-remove-row").hidden = !settings.savedLayoutKey;
+        $("settings-layout-key-state").textContent = settings.savedLayoutKey ? "已加密保存，留空会保留密钥。"
+            : settings.environmentLayoutKey ? "正在使用环境变量中的密钥。" : "按接口要求填写。";
         $("settings-dialog").showModal();
     } catch (error) {
         toast(error.message);
@@ -979,6 +988,11 @@ $("settings-remove").onchange = () => {
 };
 $("settings-dialog").onclose = () => {
     $("settings-key").value = "";
+    $("settings-layout-key").value = "";
+};
+$("settings-layout-remove").onchange = () => {
+    $("settings-layout-key").disabled = $("settings-layout-remove").checked;
+    $("settings-layout-key").value = "";
 };
 $("settings-form").onsubmit = (event) => {
     event.preventDefault();
@@ -988,11 +1002,15 @@ $("settings-form").onsubmit = (event) => {
             model: $("settings-model").value,
             size: $("settings-size").value,
             generationConcurrency: Number($("settings-concurrency").value),
-            removeKey: $("settings-remove").checked
+            removeKey: $("settings-remove").checked,
+            layoutBase: $("settings-layout-base").value,
+            layoutModel: $("settings-layout-model").value,
+            layoutKey: $("settings-layout-key").value,
+            removeLayoutKey: $("settings-layout-remove").checked
         });
         updateMode(result);
         $("settings-dialog").close();
-        toast("绘图设置已保存");
+        toast("模型设置已保存");
     });
 };
 $("home-new").onclick = createDeck;
@@ -1005,8 +1023,7 @@ $("text-form").addEventListener("focusout", (event) => {
         void saveText().catch((error) => toast(error.message));
     }
 });
-$("text-form").onsubmit = (event) => {
-    event.preventDefault();
+$("generate-image").onclick = () => {
     const text = readText();
     if (!text.content.trim() && !text.required_text.trim()) {
         toast("先写下这页的内容");
@@ -1114,7 +1131,7 @@ function countPicker(box, get, set) {
 }
 
 function generateLabel() {
-    return state.count === 1 ? "生成图片" : "生成 " + state.count + " 张";
+    return state.count === 1 ? "生成候选图" : "生成 " + state.count + " 张候选图";
 }
 
 function editLabel() {
@@ -1125,7 +1142,7 @@ function editLabel() {
 function setCount(value) {
     state.count = value;
     storeCount("slidebranch-count", value);
-    $("text-submit-label").textContent = generateLabel();
+    $("image-submit-label").textContent = generateLabel();
     countPicker($("text-count"), () => state.count, setCount);
     const edit = document.querySelector(".edit-form .count-picker");
     if (edit) {
@@ -1154,7 +1171,7 @@ function formatBytes(value) {
 
 // ---------- 全部生成 ----------
 function renderBatch(data) {
-    $("generate-all").disabled = !data || data.slides.length === 0;
+    $("generate-images-all").disabled = !data || data.slides.length === 0;
     const box = $("batch-progress");
     const batch = state.batch;
     box.replaceChildren();
@@ -1222,7 +1239,7 @@ function renderBatchDialog() {
     }
 }
 
-$("generate-all").onclick = () => {
+$("generate-images-all").onclick = () => {
     if (!state.data || state.data.slides.length === 0) {
         return;
     }

@@ -1,7 +1,9 @@
 package studio.slidebranch;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -101,7 +103,9 @@ final class Studio {
                         WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY j.id DESC
                         """, id),
                 "exports", db.rows("""
-                        SELECT e.*, (SELECT COUNT(*) FROM export_items i WHERE i.export_id=e.id) AS slide_count
+                        SELECT e.id,e.deck_id,e.format,e.status,e.error_message,e.created_at,e.finished_at,e.file_deleted_at,
+                            COALESCE(json_array_length(e.layout_snapshot_json),
+                                (SELECT COUNT(*) FROM export_items i WHERE i.export_id=e.id)) AS slide_count
                         FROM exports e WHERE deck_id=? ORDER BY id DESC
                         """, id),
                 "costs", costs(id)));
@@ -642,6 +646,10 @@ final class Studio {
         }
         return db.transaction(() -> {
             activeDeck(deck);
+            if (format.equals("pptx")) {
+                return db.insert("INSERT INTO exports(deck_id,format,status,layout_snapshot_json) VALUES(?,?,'queued',?)",
+                        deck, format, editableSnapshot(deck).toString());
+            }
             var slides = db.rows("SELECT selected_node_id FROM slides WHERE deck_id=? AND deleted_at IS NULL ORDER BY position", deck);
             if (slides.isEmpty() || slides.stream().anyMatch(slide -> slide.get("selected_node_id") == null)) {
                 throw new Problem(409, "请先添加页面，并为每一页选用图片。");
@@ -657,6 +665,39 @@ final class Studio {
         });
     }
 
+    private JsonArray editableSnapshot(long deck) throws SQLException {
+        var project = db.one("SELECT master_layout_json FROM decks WHERE id=?", deck);
+        var master = JsonParser.parseString((String) project.get("master_layout_json")).getAsJsonArray();
+        var rows = db.rows("""
+                SELECT s.layout_json,s.use_master,n.asset_id FROM slides s
+                    LEFT JOIN image_nodes n ON n.id=s.selected_node_id
+                WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
+                """, deck);
+        if (rows.isEmpty()) throw new Problem(409, "请先添加页面。");
+        var snapshot = new JsonArray();
+        for (var row : rows) {
+            var layers = JsonParser.parseString((String) row.get("layout_json")).getAsJsonArray();
+            boolean useMaster = number(row, "use_master") == 1 && !master.isEmpty();
+            if (layers.isEmpty() && !useMaster && row.get("asset_id") instanceof Number asset) {
+                layers.add(PageLayouts.fullPageImage(asset.longValue(), false));
+            }
+            if (useMaster) appendMaster(layers, master, snapshot.size() + 1);
+            snapshot.add(layers);
+        }
+        return snapshot;
+    }
+
+    private static void appendMaster(JsonArray layers, JsonArray master, int position) {
+        for (var item : master) {
+            var layer = item.getAsJsonObject().deepCopy();
+            if ("text".equals(layer.get("type").getAsString())) {
+                String text = layer.get("text").getAsString().replace("{页码}", Integer.toString(position));
+                layer.addProperty("text", text);
+            }
+            layers.add(layer);
+        }
+    }
+
     void runExport() throws Exception {
         var job = claim("exports");
         if (job == null) {
@@ -665,15 +706,34 @@ final class Studio {
         long id = number(job, "id");
         String format = (String) job.get("format");
         try {
-            var rows = db.rows("""
-                    SELECT a.* FROM export_items i JOIN image_nodes n ON i.node_id=n.id
-                    JOIN assets a ON a.id=n.asset_id WHERE i.export_id=? ORDER BY i.position
-                    """, id);
-            ExportWriter.write(exportFile(id, format), format, assets, rows);
+            if (job.get("layout_snapshot_json") instanceof String snapshot) {
+                writeEditableExport(id, snapshot);
+            } else {
+                writePictureExport(id, format);
+            }
             db.execute("UPDATE exports SET status='succeeded', finished_at=CURRENT_TIMESTAMP WHERE id=?", id);
         } catch (Exception failure) {
             fail("exports", id, failure);
         }
+    }
+
+    private void writePictureExport(long id, String format) throws SQLException, IOException {
+        var rows = db.rows("""
+                    SELECT a.* FROM export_items i JOIN image_nodes n ON i.node_id=n.id
+                    JOIN assets a ON a.id=n.asset_id WHERE i.export_id=? ORDER BY i.position
+                    """, id);
+        ExportWriter.write(exportFile(id, format), format, assets, rows);
+    }
+
+    private void writeEditableExport(long id, String snapshot) throws IOException, SQLException {
+        var pictures = new LinkedHashMap<Long, Map<String, Object>>();
+        for (var row : db.rows("""
+                SELECT DISTINCT a.* FROM json_each(?) p, json_each(p.value) layer
+                    JOIN assets a ON a.id=layer.value->>'assetId' WHERE a.purged_at IS NULL
+                """, snapshot)) {
+            pictures.put(number(row, "id"), row);
+        }
+        ExportWriter.writeEditable(exportFile(id, "pptx"), assets, JsonParser.parseString(snapshot).getAsJsonArray(), pictures);
     }
 
     Path exportFile(long id, String format) {

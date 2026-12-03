@@ -174,6 +174,12 @@ final class PageLayouts {
     }
 
     static String adoptedBackground(long asset) {
+        var layers = new JsonArray();
+        layers.add(fullPageImage(asset, true));
+        return layers.toString();
+    }
+
+    static JsonObject fullPageImage(long asset, boolean cover) {
         var layer = new JsonObject();
         layer.addProperty("type", "image");
         layer.addProperty("x", 0);
@@ -181,10 +187,8 @@ final class PageLayouts {
         layer.addProperty("width", WIDTH);
         layer.addProperty("height", HEIGHT);
         layer.addProperty("assetId", asset);
-        layer.addProperty("background", true);
-        var layers = new JsonArray();
-        layers.add(layer);
-        return layers.toString();
+        if (cover) layer.addProperty("background", true);
+        return layer;
     }
 
     static long currentPosition(Database db, Map<String, Object> page) throws SQLException {

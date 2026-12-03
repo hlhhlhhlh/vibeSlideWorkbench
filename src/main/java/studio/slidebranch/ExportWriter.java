@@ -1,5 +1,6 @@
 package studio.slidebranch;
 
+import com.google.gson.JsonArray;
 import java.awt.Dimension;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
@@ -22,13 +23,25 @@ final class ExportWriter {
     private static final int HEIGHT = 540;
 
     static void write(Path target, String format, Path directory, List<Map<String, Object>> rows) throws IOException {
+        writeAtomically(target, temp -> {
+            if (format.equals("pptx")) pptx(temp, directory, rows);
+            else pdf(temp, directory, rows);
+        });
+    }
+
+    static void writeEditable(Path target, Path directory, JsonArray pages, Map<Long, Map<String, Object>> images)
+            throws IOException {
+        writeAtomically(target, temp -> EditablePptxWriter.write(temp, directory, pages, images));
+    }
+
+    private interface FileWriter {
+        void write(Path file) throws IOException;
+    }
+
+    private static void writeAtomically(Path target, FileWriter writer) throws IOException {
         Path temp = Files.createTempFile(target.getParent(), "export-", ".tmp");
         try {
-            if (format.equals("pptx")) {
-                pptx(temp, directory, rows);
-            } else {
-                pdf(temp, directory, rows);
-            }
+            writer.write(temp);
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(temp);

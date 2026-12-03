@@ -33,6 +33,10 @@
 #master-export-tools {
     margin: 8px 0 12px;
 }
+.layout-generation-status {
+    margin: 8px 12px;
+    font-size: 12px;
+}
 .layout-snap {
     display: inline-flex;
     align-items: center;
