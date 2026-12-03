@@ -528,6 +528,8 @@ async function submitPageLayout(action) {
         if (action === "enable") {
             const { count } = await api("/decks/" + context.deck + "/master-enable", "POST", {});
             message += count ? "已为 " + count + " 页启用母版。" : "所有页面均已启用母版。";
+        } else if (context.isMaster) {
+            message += "可在页面布局中勾选「本页启用母版」，或点「保存并在全部页面启用」。";
         }
         if (generate) {
             const file = await layoutPng(context);

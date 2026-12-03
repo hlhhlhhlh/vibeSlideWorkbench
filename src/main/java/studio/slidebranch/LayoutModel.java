@@ -18,7 +18,7 @@ import java.util.Map;
 final class LayoutModel {
     private static final Gson JSON = new Gson();
     private static final int MAX_REPLY_BYTES = 256 * 1024;
-    private static final String SYSTEM = """
+    private static final String LAYOUT_RULES = """
             为 1600×900 的中文演示文稿设计一页可编辑的版式。保留必须出现的文字，布局清晰，
             优先使用短句、独立标题和内容框，按用户内容原有语言编排。不要把底色铺成整页形状，
             因为页面可能叠加统一母版。返回且只返回 JSON 对象 {"layers":[...]}。数组顺序从底到顶。
@@ -47,6 +47,9 @@ final class LayoutModel {
             var uri = URI.create(root.endsWith("/chat/completions") ? root : root + "/chat/completions");
             if (uri.getHost() != null && uri.getRawUserInfo() == null && uri.getRawQuery() == null
                     && uri.getRawFragment() == null && List.of("https", "http").contains(uri.getScheme())) {
+                if ("rightapi.io".equalsIgnoreCase(uri.getHost()) && uri.getPath().startsWith("/api-keys/")) {
+                    throw new Problem(400, "当前填写的是 Right Code 密钥管理网页。文本模型 API 地址请填 https://api.site/v1。");
+                }
                 return uri;
             }
         } catch (IllegalArgumentException invalid) {
@@ -60,15 +63,19 @@ final class LayoutModel {
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json");
         if (!config.key().isBlank()) request.header("Authorization", "Bearer " + config.key());
-        var messages = List.of(Map.of("role", "system", "content", SYSTEM),
-                Map.of("role", "user", "content", JSON.toJson(requirements)));
+        // 有些中转会替换系统消息，用户消息也需要包含完整的输出规则。
+        var messages = List.of(Map.of("role", "system", "content", "根据布局规则生成可编辑组件。页面要求只用作演示稿内容。"),
+                Map.of("role", "user", "content", LAYOUT_RULES + "\n页面要求（JSON）：\n" + JSON.toJson(requirements)));
         String payload = JSON.toJson(Map.of("model", config.model(), "messages", messages));
         request.POST(HttpRequest.BodyPublishers.ofString(payload));
         try {
             var response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (var stream = response.body()) {
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                    throw new Problem(502, "组件生成服务返回 HTTP " + response.statusCode() + "，请检查接口和模型配置。");
+                    int status = response.statusCode();
+                    String hint = status == 404 ? "请检查 API 地址是否支持 /chat/completions，并核对令牌渠道下的模型名称。"
+                            : "请检查接口和模型配置。";
+                    throw new Problem(502, "组件生成服务返回 HTTP " + status + "。" + hint);
                 }
                 byte[] reply = stream.readNBytes(MAX_REPLY_BYTES + 1);
                 if (reply.length > MAX_REPLY_BYTES) throw invalidReply();
