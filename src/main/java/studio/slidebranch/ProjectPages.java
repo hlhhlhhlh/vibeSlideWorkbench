@@ -16,12 +16,14 @@ final class ProjectPages {
     private final Database db;
     private final Accounts accounts;
     private final ProjectActivity activity;
+    private final LayoutOptions layoutOptions;
 
-    ProjectPages(Studio studio, Accounts accounts, ProjectActivity activity) {
+    ProjectPages(Studio studio, Accounts accounts, ProjectActivity activity, LayoutOptions layoutOptions) {
         this.studio = studio;
         db = studio.db;
         this.accounts = accounts;
         this.activity = activity;
+        this.layoutOptions = layoutOptions;
     }
 
     long add(Accounts.User user, long deck, String title, Long after) throws Exception {
@@ -53,10 +55,10 @@ final class ProjectPages {
         });
     }
 
-    void select(Accounts.User user, long slide, Long node) throws Exception {
+    void select(Accounts.User user, long slide, Long node, Long expected) throws Exception {
         db.transaction(() -> {
             var page = editablePage(user, slide);
-            studio.select(slide, node);
+            layoutOptions.adopt(page, node, expected);
             Object previous = page.get("selected_node_id");
             Long selected = previous == null ? null : ((Number) previous).longValue();
             if (!Objects.equals(selected, node)) {

@@ -91,42 +91,76 @@ function paintLayoutImage(ctx, layer, image) {
 }
 
 function paintLayoutText(ctx, layer) {
-    const { x, y, width, height, fontSize, text, color } = layer;
+    const { x, y, width, height } = layer;
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, width, height);
     ctx.clip();
-    ctx.font = "600 " + fontSize + "px " + layoutFont;
-    ctx.fillStyle = color;
-    ctx.textBaseline = "top";
-    const lines = text.split(/\r?\n/u).flatMap((line) => layoutTextLines(ctx, line, width));
-    for (const [index, line] of lines.entries()) {
-        const offset = index * fontSize * 1.25;
+    ctx.textBaseline = "alphabetic";
+    let offset = 0;
+    for (const line of layoutTextLines(ctx, layer)) {
         if (offset >= height) break;
-        ctx.fillText(line, x, y + offset);
+        const size = line.length ? Math.max(...line.map((part) => part.style.fontSize)) : layer.fontSize;
+        let left = x;
+        for (const part of line) {
+            ctx.font = part.font;
+            ctx.fillStyle = part.style.color;
+            ctx.fillText(part.text, left, y + offset + size);
+            left += part.width;
+        }
+        offset += size * 1.25;
     }
     ctx.restore();
 }
 
-function layoutTextLines(ctx, text, width) {
+function layoutTextParts(ctx, text, styles, start) {
+    const parts = [];
+    for (const character of text) {
+        const style = styles[start];
+        const last = parts.at(-1);
+        if (last && sameLayoutTextStyle(last.style, style)) last.text += character;
+        else parts.push({ text: character, style });
+        start += character.length;
+    }
+    for (const part of parts) {
+        part.font = '600 ' + part.style.fontSize + 'px "' + part.style.fontFamily + '", ' + layoutFont;
+        ctx.font = part.font;
+        part.width = ctx.measureText(part.text).width;
+    }
+    return parts;
+}
+
+function layoutTextLines(ctx, layer) {
     const lines = [];
-    let line = "";
-    const pieces = text.match(/[A-Za-z0-9_]+|\s+|[^A-Za-z0-9_\s]/gu) ?? [];
-    for (const piece of pieces) {
-        if (line && ctx.measureText(line + piece).width > width) {
-            lines.push(line.trimEnd());
-            line = "";
-        }
-        if (ctx.measureText(piece).width <= width || !piece.trim()) {
-            line += line ? piece : piece.trimStart();
+    const styles = layoutCharacterStyles(layer);
+    let line = [];
+    let used = 0;
+    function nextLine() {
+        lines.push(line);
+        line = [];
+        used = 0;
+    }
+    for (const match of layer.text.matchAll(/\r\n|[\r\n]|[A-Za-z0-9_]+|[^\S\r\n]+|[^A-Za-z0-9_\s]/gu)) {
+        const [piece] = match;
+        if (piece.startsWith("\r") || piece.startsWith("\n")) {
+            nextLine();
             continue;
         }
+        const parts = layoutTextParts(ctx, piece, styles, match.index);
+        const width = parts.reduce((sum, part) => sum + part.width, 0);
+        if (line.length && used + width > layer.width) nextLine();
+        if (width <= layer.width) {
+            line.push(...parts);
+            used += width;
+            continue;
+        }
+        let index = match.index;
         for (const character of piece) {
-            if (line && ctx.measureText(line + character).width > width) {
-                lines.push(line);
-                line = "";
-            }
-            line += character;
+            const [part] = layoutTextParts(ctx, character, styles, index);
+            if (line.length && used + part.width > layer.width) nextLine();
+            line.push(part);
+            used += part.width;
+            index += character.length;
         }
     }
     lines.push(line);
@@ -146,19 +180,23 @@ async function renderedLayoutFile(layers, images, position) {
     return new File([blob], "page-" + position + ".png", { type: "image/png" });
 }
 
-function pageLayoutPreview(page, layers, deck, version, master = []) {
+function pageLayoutPreview(page, layers, deck, version, master = [], thumbnail = false, candidate = null) {
     const canvas = element("canvas", undefined, "layout-preview");
-    canvas.width = 640;
-    canvas.height = 360;
+    canvas.width = thumbnail ? 320 : 640;
+    canvas.height = thumbnail ? 180 : 360;
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", "第 " + page.position + " 页的可编辑布局预览");
     const images = new Map();
     const composed = effectiveLayout(layers, master, page.position);
     const showError = (error) => { canvas.title = error.message; };
+    const suffix = thumbnail ? "?thumbnail=1" : "";
+    const pageImage = (asset) => asset === candidate?.asset_id
+        ? "/api/nodes/" + candidate.id + (thumbnail ? "/thumbnail" : "")
+        : layoutImageUrl(page.source_slide_id, asset, deck, version) + suffix;
     paintPageLayout(canvas, composed, images);
     const requests = [
-        loadLayoutImages(layers, (asset) => layoutImageUrl(page.source_slide_id, asset, deck, version), images, showError),
-        loadLayoutImages(master, (asset) => masterImageUrl(deck, asset, version), images, showError)
+        loadLayoutImages(layers, pageImage, images, showError),
+        loadLayoutImages(master, (asset) => masterImageUrl(deck, asset, version) + suffix, images, showError)
     ];
     void Promise.all(requests).then(() => paintPageLayout(canvas, composed, images));
     return canvas;

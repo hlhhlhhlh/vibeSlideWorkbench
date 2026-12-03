@@ -37,7 +37,7 @@ final class LocalSettings {
         if (key.isEmpty()) {
             key = Images.environment("RIGHTAPI_KEY", "");
         }
-        return new Images(key, model(), size());
+        return new Images(key, model(), size(), layoutModel());
     }
 
     private String model() {

@@ -10,6 +10,9 @@ import java.util.Set;
 import static studio.slidebranch.Database.number;
 
 final class PageLayouts {
+    static final String DEFAULT_FONT = "Microsoft YaHei";
+    private static final Set<String> TEXT_FONTS = Set.of(
+            DEFAULT_FONT, "SimSun", "KaiTi", "Arial", "Times New Roman");
     private static final int WIDTH = 1600;
     private static final int HEIGHT = 900;
     private static final int MIN_SIZE = 24;
@@ -32,19 +35,20 @@ final class PageLayouts {
         return db.transaction(() -> {
             var page = studio.activeSlide(slide);
             var access = accounts.projectAccess(user, number(page, "deck_id"));
-            var deck = db.one("SELECT master_layout_json FROM decks WHERE id=?", page.get("deck_id"));
-            var adopted = db.rows("SELECT id,asset_id FROM image_nodes WHERE id=? AND deleted_at IS NULL AND cleared_at IS NULL",
-                    page.get("selected_node_id"));
             return Map.of("layers", JsonParser.parseString(layout(page)), "edit_revision", number(page, "edit_revision"),
-                    "use_master", number(page, "use_master") == 1,
-                    "master_layers", JsonParser.parseString((String) deck.get("master_layout_json")),
-                    "adopted", adopted.isEmpty() ? Map.of() : adopted.getFirst(), "access", access.nameForApi(),
+                    "master_layers", legacyMaster(page), "access", access.nameForApi(),
                     "position", currentPosition(db, page));
         });
     }
 
-    long save(Accounts.User user, long slide, long expectedRevision, JsonElement input, Boolean useMaster) throws Exception {
-        String next = normalize(input, false).toString();
+    JsonArray legacyMaster(Map<String, Object> page) throws SQLException {
+        String saved = number(page, "use_master") == 0 ? "[]" : (String) db.one(
+                "SELECT master_layout_json FROM decks WHERE id=?", page.get("deck_id")).get("master_layout_json");
+        return JsonParser.parseString(saved).getAsJsonArray();
+    }
+
+    long save(Accounts.User user, long slide, long expectedRevision, JsonElement input) throws Exception {
+        String next = normalize(input).toString();
         return db.transaction(() -> {
             var page = studio.activeSlide(slide);
             accounts.projectAccess(user, number(page, "deck_id")).require(Accounts.Access.EDITOR);
@@ -53,11 +57,17 @@ final class PageLayouts {
                 throw new Problem(409, "这一页已在别处更新。可重新打开布局查看最新内容。");
             }
             String previous = layout(page);
-            boolean enabled = number(page, "use_master") == 1;
-            boolean nextEnabled = useMaster == null ? enabled : useMaster;
-            if (next.equals(previous) && nextEnabled == enabled) return revision;
+            if (next.equals(previous)) return revision;
             requireAvailableAssets(slide, next, previous);
-            db.execute("UPDATE slides SET layout_json=?,use_master=? WHERE id=?", next, nextEnabled ? 1 : 0, slide);
+            db.execute("""
+                    UPDATE slides SET layout_json=?, selected_node_id=CASE
+                        WHEN ?='[]' OR EXISTS (
+                            SELECT 1 FROM image_nodes n, json_each(?) layer
+                            WHERE n.id=selected_node_id AND layer.value->>'type'='image'
+                                AND layer.value->>'assetId'=n.asset_id
+                        ) THEN selected_node_id ELSE NULL END
+                    WHERE id=?
+                    """, next, next, next, slide);
             return revision + 1;
         });
     }
@@ -66,7 +76,12 @@ final class PageLayouts {
         return db.transaction(() -> {
             var page = studio.activeSlide(slide);
             accounts.projectAccess(user, number(page, "deck_id")).require(Accounts.Access.VIEWER);
-            return referencedImage(layout(page), asset);
+            return db.one("""
+                    SELECT storage_key,mime_type FROM assets a WHERE a.id=? AND a.purged_at IS NULL AND (
+                        EXISTS (SELECT 1 FROM json_each(?) layer WHERE layer.value->>'assetId'=a.id)
+                        OR EXISTS (SELECT 1 FROM slide_layout_option_assets o WHERE o.slide_id=? AND o.asset_id=a.id)
+                    )
+                    """, asset, layout(page), slide);
         });
     }
 
@@ -83,23 +98,34 @@ final class PageLayouts {
         });
     }
 
-    Map<String, Object> referencedImage(String layout, long asset) throws SQLException {
+    Map<String, Object> legacyMasterImage(Accounts.User user, long deck, Long version, long asset) throws Exception {
+        return db.transaction(() -> {
+            accounts.projectAccess(user, deck).require(Accounts.Access.VIEWER);
+            var live = db.one("SELECT master_layout_json FROM decks WHERE id=? AND deleted_at IS NULL", deck);
+            var row = version == null ? live : db.one(
+                    "SELECT master_layout_json FROM deck_versions WHERE id=? AND deck_id=?", version, deck);
+            return referencedImage((String) row.get("master_layout_json"), asset);
+        });
+    }
+
+    private Map<String, Object> referencedImage(String layout, long asset) throws SQLException {
         return db.one("""
                 SELECT storage_key,mime_type FROM assets a WHERE a.id=? AND a.purged_at IS NULL
                     AND EXISTS (SELECT 1 FROM json_each(?) layer WHERE layer.value->>'assetId'=a.id)
                 """, asset, layout);
     }
 
-    void requireAvailableAssets(Long slide, String next, String previous) throws SQLException {
+    void requireAvailableAssets(long slide, String next, String previous) throws SQLException {
         if (!db.rows("""
                 SELECT 1 FROM json_each(?) layer WHERE layer.value->>'type'='image' AND NOT EXISTS (
                     SELECT 1 FROM assets a WHERE a.id=layer.value->>'assetId' AND a.purged_at IS NULL AND (
                         EXISTS (SELECT 1 FROM json_each(?) old WHERE old.value->>'assetId'=a.id)
+                        OR EXISTS (SELECT 1 FROM slide_layout_option_assets o WHERE o.slide_id=? AND o.asset_id=a.id)
                         OR EXISTS (SELECT 1 FROM image_nodes n WHERE n.slide_id=? AND n.asset_id=a.id
                             AND n.deleted_at IS NULL AND n.cleared_at IS NULL)
                         OR EXISTS (SELECT 1 FROM library_items l WHERE l.asset_id=a.id AND l.deleted_at IS NULL)
                     )) LIMIT 1
-                """, next, previous, slide).isEmpty()) {
+                """, next, previous, slide, slide).isEmpty()) {
             throw new Problem(409, "布局中的图片已不可用，请重新选择图片。");
         }
     }
@@ -108,7 +134,7 @@ final class PageLayouts {
         return (String) row.get("layout_json");
     }
 
-    static JsonArray normalize(JsonElement input, boolean master) {
+    static JsonArray normalize(JsonElement input) {
         if (input == null || !input.isJsonArray() || input.getAsJsonArray().size() > MAX_LAYERS) {
             throw new Problem(400, "每页最多可放 24 个布局元素。");
         }
@@ -116,7 +142,6 @@ final class PageLayouts {
         for (var layer : input.getAsJsonArray()) {
             if (!layer.isJsonObject()) throw invalidLayer();
             var normalized = normalizeLayer(layer.getAsJsonObject());
-            if (normalized.has("background") && master) throw new Problem(400, "母版图层叠加在页面上，请使用普通图片。");
             if (normalized.has("background") && !layers.isEmpty()) {
                 throw new Problem(400, "底图只可放在最底层。");
             }
@@ -146,16 +171,53 @@ final class PageLayouts {
                     result.addProperty("background", true);
                 }
             }
-            case "text" -> {
-                result.addProperty("text", text(source, "text", MAX_TEXT));
-                result.addProperty("fontSize", integer(source, "fontSize", 12, 180));
-                result.addProperty("color", color(source));
-            }
+            case "text" -> normalizeText(source, result);
             case "rect" -> result.addProperty("color", color(source));
             case "shape" -> shape(source, result);
             default -> throw invalidLayer();
         }
         return result;
+    }
+
+    private static void normalizeText(JsonObject source, JsonObject result) {
+        String content = text(source, "text", MAX_TEXT);
+        result.addProperty("text", content);
+        writeTextStyle(source, result);
+        if (!source.has("runs")) return;
+        var input = source.get("runs");
+        if (!input.isJsonArray() || input.getAsJsonArray().size() > content.length()) throw invalidLayer();
+        var runs = new JsonArray();
+        int previousEnd = 0;
+        for (var item : input.getAsJsonArray()) {
+            if (!item.isJsonObject()) throw invalidLayer();
+            var value = item.getAsJsonObject();
+            int start = (int) integer(value, "start", previousEnd, content.length() - 1);
+            int end = (int) integer(value, "end", start + 1, content.length());
+            if (!characterBoundary(content, start) || !characterBoundary(content, end)) throw invalidLayer();
+            var run = new JsonObject();
+            run.addProperty("start", start);
+            run.addProperty("end", end);
+            writeTextStyle(value, run);
+            if (!run.has("fontFamily") && result.has("fontFamily")) run.add("fontFamily", result.get("fontFamily"));
+            runs.add(run);
+            previousEnd = end;
+        }
+        if (!runs.isEmpty()) result.add("runs", runs);
+    }
+
+    private static boolean characterBoundary(String content, int offset) {
+        return offset == 0 || offset == content.length()
+                || !Character.isSurrogatePair(content.charAt(offset - 1), content.charAt(offset));
+    }
+
+    private static void writeTextStyle(JsonObject source, JsonObject target) {
+        target.addProperty("fontSize", integer(source, "fontSize", 12, 180));
+        target.addProperty("color", color(source));
+        if (source.has("fontFamily")) {
+            String font = text(source, "fontFamily", 32);
+            if (!TEXT_FONTS.contains(font)) throw invalidLayer();
+            target.addProperty("fontFamily", font);
+        }
     }
 
     private static void shape(JsonObject source, JsonObject result) {
@@ -171,12 +233,6 @@ final class PageLayouts {
             if (!DIRECTIONS.contains(direction)) throw invalidLayer();
             result.addProperty("direction", direction);
         }
-    }
-
-    static String adoptedBackground(long asset) {
-        var layers = new JsonArray();
-        layers.add(fullPageImage(asset, true));
-        return layers.toString();
     }
 
     static JsonObject fullPageImage(long asset, boolean cover) {

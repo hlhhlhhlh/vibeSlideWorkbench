@@ -5,11 +5,11 @@ const layoutSnapPixels = 7;
 
 function layoutEditSnapshot(context) {
     // 编辑时替换元素对象，快照只需复制图层数组。
-    return { layers: [...context.layers], selected: context.selected, useMaster: context.useMaster };
+    return { layers: [...context.layers], selected: context.selected };
 }
 
 function layoutChanged(before, current) {
-    if (before.layers.length !== current.layers.length || before.useMaster !== current.useMaster) return true;
+    if (before.layers.length !== current.layers.length) return true;
     return before.layers.some((layer, index) => {
         const next = current.layers[index];
         return layer !== next && JSON.stringify(layer) !== JSON.stringify(next);

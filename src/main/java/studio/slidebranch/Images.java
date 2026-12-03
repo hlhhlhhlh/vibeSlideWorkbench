@@ -1,7 +1,9 @@
 package studio.slidebranch;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.JsonParseException;
+import com.google.gson.annotations.SerializedName;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.GradientPaint;
@@ -10,6 +12,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,12 +24,14 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 
 final class Images {
     static final int MAX_BYTES = 20 * 1024 * 1024;
+    private static final Gson JSON = new Gson();
     private static final int THUMBNAIL_EDGE = 320;
     private final String key = environment("IMAGE_API_KEY", "");
     private final String base = environment("IMAGE_API_BASE", "https://api.openai.com/v1").replaceAll("/+$", "");
@@ -35,14 +40,19 @@ final class Images {
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
 
     private final RightApi rightApi;
+    private final BailianImages bailian;
 
-    Images(String rightApiKey, String model, String size) {
+    Images(String rightApiKey, String model, String size, LayoutModel.Config layout) {
         rightApi = new RightApi(client, rightApiKey);
+        bailian = new BailianImages(client, layout.base(), layout.key());
         configuredModel = model;
         this.size = size;
     }
 
     String provider() {
+        if (bailian.configuredFor(configuredModel)) {
+            return BailianImages.PROVIDER;
+        }
         if (rightApi.configured()) {
             return "rightapi";
         }
@@ -53,10 +63,7 @@ final class Images {
     }
 
     String model() {
-        if (!rightApi.configured() && key.isBlank()) {
-            return "local-preview";
-        }
-        return configuredModel;
+        return provider().equals("demo") ? "local-preview" : configuredModel;
     }
 
     String size() {
@@ -65,6 +72,9 @@ final class Images {
 
     byte[] generate(String provider, String model, String size, Path parent, String instruction, long jobId,
                     Consumer<String> taskSubmitted) throws Exception {
+        if (provider.equals(BailianImages.PROVIDER)) {
+            return bailian.generate(model, size, instruction, parent);
+        }
         if (provider.equals("rightapi")) {
             return rightApi.generate(model, size, instruction, parent, taskSubmitted);
         }
@@ -100,22 +110,36 @@ final class Images {
                     .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                     .POST(HttpRequest.BodyPublishers.ofByteArray(output.toByteArray()));
         }
-        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+        return readBase64(client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream()), "生图服务");
+    }
+
+    private record EncodedImage(@SerializedName("b64_json") String base64) {}
+
+    private record ImageReply(List<EncodedImage> data) {}
+
+    static byte[] readBase64(HttpResponse<InputStream> response, String service) throws IOException {
         try (var stream = response.body()) {
             if (response.statusCode() / 100 != 2) {
-                throw new IOException("生图服务返回 HTTP " + response.statusCode() + "。");
+                throw new IOException(service + "返回 HTTP " + response.statusCode() + "。");
             }
             int limit = MAX_BYTES * 2;
             byte[] data = stream.readNBytes(limit + 1);
             if (data.length > limit) {
                 throw new IOException("生图响应超过大小限制。");
             }
-            var image = JsonParser.parseString(new String(data, StandardCharsets.UTF_8))
-                    .getAsJsonObject().getAsJsonArray("data").get(0).getAsJsonObject().get("b64_json");
-            if (image == null || image.isJsonNull()) {
-                throw new IOException("生图服务没有返回 Base64 图片。");
+            try {
+                var reply = JSON.fromJson(new String(data, StandardCharsets.UTF_8), ImageReply.class);
+                if (reply == null || reply.data() == null || reply.data().isEmpty()) {
+                    throw new IOException(service + "没有返回图片。");
+                }
+                var image = reply.data().getFirst();
+                if (image == null || image.base64() == null || image.base64().isBlank()) {
+                    throw new IOException(service + "没有返回 Base64 图片。");
+                }
+                return Base64.getDecoder().decode(image.base64());
+            } catch (JsonParseException | IllegalArgumentException failure) {
+                throw new IOException(service + "返回的图片数据无法解析。", failure);
             }
-            return Base64.getDecoder().decode(image.getAsString());
         }
     }
 
@@ -185,15 +209,21 @@ final class Images {
             var reader = readers.next();
             try {
                 reader.setInput(input, true, true);
-                int edge = Math.max(reader.getWidth(0), reader.getHeight(0));
-                int step = Math.max(1, Math.ceilDiv(edge, THUMBNAIL_EDGE));
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                int edge = Math.max(width, height);
+                double scale = Math.min(1.0, (double) THUMBNAIL_EDGE / edge);
+                int step = Math.max(1, edge / THUMBNAIL_EDGE);
                 var params = reader.getDefaultReadParam();
                 params.setSourceSubsampling(step, step, 0, 0);
                 var sampled = reader.read(0, params);
-                var preview = new BufferedImage(sampled.getWidth(), sampled.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                int previewWidth = Math.max(1, (int) Math.round(width * scale));
+                int previewHeight = Math.max(1, (int) Math.round(height * scale));
+                var preview = new BufferedImage(previewWidth, previewHeight, BufferedImage.TYPE_INT_ARGB);
                 var graphics = preview.createGraphics();
                 try {
-                    graphics.drawImage(sampled, 0, 0, null);
+                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    graphics.drawImage(sampled, 0, 0, previewWidth, previewHeight, null);
                 } finally {
                     graphics.dispose();
                 }

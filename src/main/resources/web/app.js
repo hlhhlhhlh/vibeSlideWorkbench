@@ -9,8 +9,9 @@ const state = {
     serialized: "",
     request: 0,
     busy: false,
-    // 修改指令草稿，按图片 ID 保存
+    // 修改指令草稿，按页面或候选图保存
     drafts: new Map(),
+    imageEditorNode: null,
     // 已提交、等待完成后自动预览的任务：任务 ID → 同一次提交的分组。每组只自动切换一次预览
     watch: new Map(),
     // 生成/修改时每次出几张候选图，记在本机
@@ -120,11 +121,11 @@ function emptyIcon(name) {
     return box;
 }
 
-function picture(node, style, lazy = false) {
+function picture(node, style, thumbnail = false) {
     const image = element("img", undefined, style);
-    image.src = "/api/nodes/" + node;
+    image.src = "/api/nodes/" + node + (thumbnail ? "/thumbnail" : "");
     image.alt = "";
-    if (lazy) {
+    if (thumbnail) {
         image.loading = "lazy";
     }
     return image;
@@ -292,7 +293,7 @@ function updateMode(result) {
     const mode = $("mode");
     mode.textContent = result.model;
     mode.classList.toggle("demo", result.provider === "demo");
-    mode.title = result.provider;
+    mode.title = result.provider === "bailian" ? "阿里云百炼" : result.provider;
     if (result.provider === "demo") {
         mode.textContent = "本地演示";
         mode.title = "演示模式会生成占位图。可在本机设置中连接 RightAPI。";
@@ -323,13 +324,15 @@ async function refresh(force = false) {
     }
     const serialized = JSON.stringify(data);
     if (!force && serialized === state.serialized) {
+        syncOpenPageLayout(state.deck, data);
         return;
     }
     const active = document.activeElement;
-    const preservePrompt = active?.id === "instruction";
+    const promptId = ["instruction", "page-revision-instruction"].includes(active?.id) ? active.id : null;
+    const promptNode = promptId ? active.dataset.nodeId : undefined;
     let selectionStart;
     let selectionEnd;
-    if (preservePrompt) {
+    if (promptNode !== undefined) {
         selectionStart = active.selectionStart;
         selectionEnd = active.selectionEnd;
     }
@@ -346,9 +349,11 @@ async function refresh(force = false) {
         state.node = defaultNode(slide);
     }
     render();
-    if (preservePrompt && $("instruction")) {
-        $("instruction").focus({ preventScroll: true });
-        $("instruction").setSelectionRange(selectionStart, selectionEnd);
+    syncOpenPageLayout(state.deck, data);
+    const prompt = promptId ? $(promptId) : null;
+    if (promptNode !== undefined && prompt?.dataset.nodeId === promptNode) {
+        prompt.focus({ preventScroll: true });
+        prompt.setSelectionRange(selectionStart, selectionEnd);
     }
 }
 
@@ -387,7 +392,6 @@ function defaultNode(slide) {
     return nodes.at(-1)?.id ?? null;
 }
 
-// 提交的任务完成后，预览自动切到新图片
 function followJobs(data) {
     for (const [id, group] of state.watch) {
         const job = data.jobs.find((item) => item.id === id);
@@ -398,7 +402,9 @@ function followJobs(data) {
             const node = data.nodes.find((item) => item.generation_job_id === id);
             // 一次出多张时只切到最先完成的那张，避免预览随后续结果来回跳
             if (!group.followed && node && node.slide_id === state.slide) {
-                state.node = node.id;
+                const page = data.slides.find((slide) => slide.id === node.slide_id);
+                const applied = group.replaceLayout && layoutAssetIds(parsePageLayout(page)).includes(node.asset_id);
+                state.node = applied ? null : node.id;
                 group.followed = true;
             }
         }
@@ -495,6 +501,32 @@ function canEditProject() {
     return state.data?.access !== "viewer";
 }
 
+function pagePresentation(slide, nodes, requested, master) {
+    const layers = parsePageLayout(slide);
+    const shared = slide?.use_master ? master : [];
+    const assets = new Set(layoutAssetIds([...layers, ...shared]));
+    const selected = nodes.find((node) => node.id === slide?.selected_node_id);
+    if (!layers.length && !shared.length) {
+        const saved = selected ?? nodes.at(-1);
+        return { picture: requested ?? saved, focus: requested ?? saved, assets, temporary: requested && requested !== saved };
+    }
+    if (requested) {
+        const source = layoutCandidateSlot(requested, layers);
+        if (source == null && !assets.has(requested.asset_id)) {
+            return { picture: requested, focus: requested, assets, temporary: true };
+        }
+        const draft = source != null && source !== requested.asset_id;
+        if (draft) {
+            const preview = layers.map((layer) => layer.type === "image" && layer.assetId === source
+                ? { ...layer, assetId: requested.asset_id } : layer);
+            return { layers: preview, shared, focus: requested, assets, temporary: true, candidate: requested };
+        }
+    }
+    const focus = requested ?? (selected && assets.has(selected.asset_id) ? selected
+        : nodes.findLast((node) => assets.has(node.asset_id)));
+    return { layers, shared, focus: focus ?? nodes.at(-1), assets, temporary: false };
+}
+
 function render() {
     const data = state.data;
     const editing = canEditProject();
@@ -505,6 +537,8 @@ function render() {
     const nodes = data?.nodes.filter((node) => node.slide_id === slide?.id) ?? [];
     const jobs = data?.jobs.filter((job) => job.slide_id === slide?.id) ?? [];
     const viewed = nodes.find((node) => node.id === state.node);
+    const master = JSON.parse(data?.deck.master_layout_json ?? "[]");
+    const presentation = pagePresentation(slide, nodes, viewed, master);
     $("deck-title").textContent = data?.deck.title ?? "";
     $("deck-title").title = data?.deck.title ?? "";
     if (data) {
@@ -516,22 +550,29 @@ function render() {
     $("history-save").hidden = !data || !editing;
     $("history-save").disabled = !data || !editing;
     $("style-button").disabled = !data || !editing;
-    $("master-button").disabled = !data;
     $("trash-button").disabled = !data || !editing;
     if (!editing) $("generate-images-all").disabled = true;
     $("members-button").hidden = !(data?.access === "owner" && data.deck.owner_id != null);
     $("slide-count").textContent = data ? String(slides.length) : "";
-    renderSlides(slides);
-    renderStage(slide, index, slides.length, viewed);
+    renderSlides(slides, presentation, master);
+    renderStage(slide, index, slides.length, presentation);
     renderText(slide);
     renderLayoutGeneration(data, editing);
-    renderGallery(slide, nodes, jobs);
+    renderGallery(slide, nodes, jobs, presentation, master, index + 1);
     renderExports(data?.exports ?? [], slides);
     renderDeckCost(data?.costs);
     $("library-button").disabled = !data;
 }
 
-function renderSlides(slides) {
+function pageThumbnail(slide, position, presentation) {
+    if (presentation.layers) {
+        return pageLayoutPreview({source_slide_id: slide.id, position},
+            presentation.layers, state.deck, null, presentation.shared, true, presentation.candidate);
+    }
+    return presentation.picture ? picture(presentation.picture.id, "", true) : element("span", "空白页");
+}
+
+function renderSlides(slides, activePresentation, master) {
     const list = $("slides");
     list.replaceChildren();
     for (const [index, slide] of slides.entries()) {
@@ -552,15 +593,12 @@ function renderSlides(slides) {
             card.setAttribute("aria-current", "true");
         }
         card.append(element("span", String(index + 1), "slide-index"));
-        if (slide.selected_node_id !== null) {
-            const thumb = picture(slide.selected_node_id, "thumb", true);
-            thumb.draggable = false;
-            card.append(thumb);
-        } else if (state.data.nodes.some((node) => node.slide_id === slide.id)) {
-            card.append(element("span", "未采用", "thumb"));
-        } else {
-            card.append(element("span", "空白页", "thumb"));
-        }
+        const presentation = slide.id === state.slide ? activePresentation
+            : pagePresentation(slide, state.data.nodes.filter((node) => node.slide_id === slide.id), null, master);
+        const thumb = pageThumbnail(slide, index + 1, presentation);
+        thumb.classList.add("thumb");
+        thumb.draggable = false;
+        card.append(thumb);
         const caption = (slide.content || slide.required_text).split("\n")[0] || slide.page_type;
         card.append(element("small", caption));
         const materials = state.data.nodes.filter((node) => node.slide_id === slide.id && node.library_item_id !== null).length;
@@ -662,14 +700,14 @@ function bindDrag(card, slide, index) {
     };
 }
 
-function renderStage(slide, index, count, viewed) {
+function renderStage(slide, index, count, presentation) {
     const header = $("page-header");
     const preview = $("preview");
     const editor = $("editor");
     header.replaceChildren();
     preview.replaceChildren();
     editor.replaceChildren();
-    preview.classList.toggle("empty", !viewed);
+    preview.classList.toggle("empty", !presentation.picture && !presentation.layers);
     if (!slide) {
         const empty = element("div", undefined, "empty-content");
         if (state.data) {
@@ -681,6 +719,33 @@ function renderStage(slide, index, count, viewed) {
         preview.append(empty);
         return;
     }
+    renderPageHeader(header, slide, index, count, presentation);
+    const editing = canEditProject();
+    if (editing && (presentation.layers || presentation.picture)) renderPageRevision(editor, slide, index + 1);
+    if (presentation.layers) {
+        const layout = pageLayoutPreview({ source_slide_id: slide.id, position: index + 1 },
+            presentation.layers, state.deck, null, presentation.shared, false, presentation.candidate);
+        layout.classList.add("layout-stage-preview");
+        preview.append(layout);
+        if (editing && presentation.focus) renderEditor(editor, slide, presentation.focus, index + 1, true);
+        return;
+    }
+    const viewed = presentation.picture;
+    if (!viewed) {
+        const empty = element("div", undefined, "empty-content");
+        empty.append(emptyIcon("slides"), element("h2", "空白页"),
+            element("p", editing ? "在右侧填写内容，再点「生成可编辑页面」。"
+                : "这页还没有内容。", "empty-summary"));
+        preview.append(empty);
+        return;
+    }
+    const image = picture(viewed.id);
+    image.alt = "第 " + (index + 1) + " 页的图片 #" + viewed.id;
+    preview.append(image);
+    renderEditor(editor, slide, viewed, index + 1);
+}
+
+function pageToolbar(slide, index, count) {
     const path = "/slides/" + slide.id;
     const toolbar = element("div", undefined, "toolbar");
     const up = button("上移", () => act(() => api(path + "/move", "POST", { direction: "up" })), "ghost", index === 0, "up");
@@ -702,52 +767,104 @@ function renderStage(slide, index, count, viewed) {
         element("span", undefined, "toolbar-sep"), saveMaterial, remove);
     const actions = element("div", undefined, "page-actions");
     actions.append(toolbar);
+    return actions;
+}
+
+function renderPageHeader(header, slide, index, count, presentation) {
     const title = element("div", undefined, "page-title");
     title.append(element("span", (index + 1) + " / " + count, "page-number"), element("h1", "第 " + (index + 1) + " 页"));
     const editing = canEditProject();
-    const layers = parsePageLayout(slide);
-    const master = slide.use_master ? JSON.parse(state.data.deck.master_layout_json) : [];
-    if (editing || layers.length || master.length) {
+    const hasSavedLayout = parsePageLayout(slide).length > 0
+        || (slide.use_master && JSON.parse(state.data.deck.master_layout_json).length > 0);
+    if (editing || hasSavedLayout) {
         const label = editing ? "编辑布局" : "查看布局";
-        const layout = button(label, () => void openPageLayout(state.deck, slide.id, index + 1), "ghost", false, "deck");
+        const layout = button(label, () => void openPageLayout(state.deck, slide.id, index + 1, {
+            candidate: presentation.candidate
+        }),
+            "ghost", false, "deck");
         layout.title = label;
         layout.setAttribute("aria-label", label);
         title.append(layout);
     }
+    if (slide.layout_option_count > 0) {
+        title.append(button("布局方案 (" + slide.layout_option_count + ")",
+            () => void openLayoutOptions(state.deck, slide.id, index + 1), "ghost"));
+    }
+    if (presentation.temporary) {
+        title.append(button("返回已保存页面", () => previewImage(null), "ghost"));
+    }
     header.append(title);
-    if (canEditProject()) header.append(actions);
+    if (editing) header.append(pageToolbar(slide, index, count));
     else header.append(element("span", "仅查看", "muted"));
-    if (!viewed && (layers.length || master.length)) {
-        const layout = pageLayoutPreview({ source_slide_id: slide.id, position: index + 1 }, layers, state.deck, null, master);
-        preview.classList.remove("empty");
-        layout.classList.add("layout-stage-preview");
-        preview.append(layout);
-        return;
-    }
-    if (!viewed) {
-        const empty = element("div", undefined, "empty-content");
-        empty.append(emptyIcon("slides"), element("h2", "空白页"),
-            element("p", canEditProject() ? "在右侧填写内容，再点「生成可编辑页面」。"
-                : "这页还没有内容。", "empty-summary"));
-        preview.append(empty);
-        return;
-    }
-    const image = picture(viewed.id);
-    image.alt = "第 " + (index + 1) + " 页的图片 #" + viewed.id;
-    preview.append(image);
-    renderEditor(editor, slide, viewed, index + 1);
 }
 
-function renderEditor(editor, slide, viewed, position) {
+function layoutImageSource(node, layers) {
+    const assets = new Set(layoutAssetIds(layers));
+    for (let entry = node; entry;) {
+        if (assets.has(entry.asset_id)) return entry;
+        const parent = entry.parent_id;
+        if (parent == null || parent >= entry.id) break;
+        entry = state.data.nodes.find((item) => item.id === parent);
+    }
+    return null;
+}
+
+function layoutCandidateSlot(node, layers) {
+    const source = layoutImageSource(node, layers);
+    if (source) return source.asset_id;
+    const assets = layoutAssetIds(layers);
+    if (assets.length <= 1) return assets[0] ?? null;
+    const pageNodes = state.data.nodes.filter((item) => item.slide_id === node.slide_id);
+    const nodesById = new Map(pageNodes.map((item) => [item.id, item]));
+    const candidate = imageLineage(node, nodesById);
+    const scores = new Map();
+    for (const placed of pageNodes) {
+        if (!assets.includes(placed.asset_id)) continue;
+        const lineage = imageLineage(placed, nodesById);
+        for (const [id, distance] of lineage) {
+            if (!candidate.has(id)) continue;
+            const score = candidate.get(id) + distance;
+            scores.set(placed.asset_id, Math.min(score, scores.get(placed.asset_id) ?? Infinity));
+        }
+    }
+    const nearest = [...scores].sort((left, right) => left[1] - right[1]);
+    return nearest.length && (nearest.length === 1 || nearest[0][1] < nearest[1][1]) ? nearest[0][0] : null;
+}
+
+function imageLineage(node, nodesById) {
+    const lineage = new Map([[node.id, 0]]);
+    let current = node;
+    while (current.parent_id != null && current.parent_id < current.id) {
+        lineage.set(current.parent_id, lineage.size);
+        current = nodesById.get(current.parent_id);
+        if (!current) break;
+    }
+    return lineage;
+}
+
+function renderEditor(editor, slide, viewed, position, showTarget = false) {
     const path = "/slides/" + slide.id;
     const bar = element("div", undefined, "preview-bar");
     const caption = element("span", "#" + viewed.id + " · " + describe(viewed), "lineage");
     caption.title = caption.textContent;
+    if (showTarget) {
+        const openTarget = button(undefined, () => previewImage(viewed.id), "ghost edit-image-target");
+        const label = "当前图片 #" + viewed.id;
+        openTarget.title = "预览图片 #" + viewed.id;
+        openTarget.setAttribute("aria-label", openTarget.title);
+        openTarget.append(picture(viewed.id, "edit-image-thumb", true), element("span", label));
+        bar.append(openTarget);
+    }
     const adopted = slide.selected_node_id === viewed.id;
-    const adopt = button(adopted ? "取消采用" : "采用这张",
-        () => act(() => api(path + "/select", "POST", { node: adopted ? null : viewed.id })),
+    const layers = parsePageLayout(slide);
+    const wholePage = layers.length && layoutCandidateSlot(viewed, layers) === null;
+    const adopt = button(adopted ? "取消采用" : wholePage ? "作为整页采用" : "采用这张",
+        () => act(async () => {
+            await api(path + "/select", "POST", { node: adopted ? null : viewed.id, edit_revision: slide.edit_revision });
+            if (state.slide === slide.id) state.node = null;
+        }),
         adopted ? "adopted" : "", false, "check");
-    adopt.title = adopted ? "取消该页的导出图片" : "导出时使用这张图片";
+    adopt.title = adopted ? "取消该页的采用标记" : wholePage ? "旧布局会保留在布局方案中" : "将这张图片应用到页面";
     bar.append(caption);
     const job = state.data.jobs.find((item) => item.id === viewed.generation_job_id);
     if (job) {
@@ -760,13 +877,24 @@ function renderEditor(editor, slide, viewed, position) {
         return;
     }
     bar.append(adopt);
-    bar.append(button("用这张图排版", () => void openPageLayout(state.deck, slide.id, position, viewed),
+    const source = layoutImageSource(viewed, layers);
+    if (source && source.asset_id !== viewed.asset_id) {
+        bar.append(button("替换布局中的原图", () => act(async () => {
+            await api(path + "/replace-layout-image", "POST", {node: viewed.id, edit_revision: slide.edit_revision});
+            if (state.slide === slide.id) state.node = null;
+            toast("已替换布局中的原图。");
+        }), "ghost", false, "image"));
+    }
+    bar.append(button("用这张图排版", () => void openPageLayout(state.deck, slide.id, position, {background: viewed}),
         "ghost", false, "deck"));
     bar.append(button("图片存为素材", () => materialFromNode(viewed, slide), "ghost", false, "image"));
     if (!adopted) {
         bar.append(button("移入回收站", () => moveCandidateToTrash(viewed.id), "ghost", false, "trash"));
     }
+    editor.append(bar, candidateImageEditor(path, viewed, Boolean(source)));
+}
 
+function candidateImageEditor(path, viewed, canReplaceLayout) {
     const key = String(viewed.id);
     const form = element("form", undefined, "edit-form");
     const label = element("label");
@@ -774,6 +902,7 @@ function renderEditor(editor, slide, viewed, position) {
     label.htmlFor = "instruction";
     const prompt = element("textarea");
     prompt.id = "instruction";
+    prompt.dataset.nodeId = key;
     prompt.maxLength = 4000;
     prompt.placeholder = "说明要改什么，例如：标题改成「2026 年度回顾」，其余不变";
     prompt.value = state.drafts.get(key) ?? "";
@@ -812,12 +941,25 @@ function renderEditor(editor, slide, viewed, position) {
         }
         void act(async () => {
             await saveText();
-            const result = await api(path + "/generate", "POST", { parent: viewed.id, instruction, count: state.count });
-            watchJobs(result.jobs);
+            const request = { parent: viewed.id, instruction, count: state.count };
+            if (canReplaceLayout && request.count === 1) {
+                const layout = await api(path + "/layout");
+                if (layoutImageSource(viewed, layout.layers)) request.layout_edit_revision = layout.edit_revision;
+            }
+            const result = await api(path + "/generate", "POST", request);
+            watchJobs(result.jobs, request.layout_edit_revision !== undefined);
             state.drafts.delete(key);
         });
     };
-    editor.append(bar, form);
+    const imageEditor = element("details", undefined, "candidate-editor");
+    imageEditor.open = state.imageEditorNode === viewed.id;
+    imageEditor.ontoggle = () => {
+        if (!imageEditor.isConnected) return;
+        if (imageEditor.open) state.imageEditorNode = viewed.id;
+        else if (state.imageEditorNode === viewed.id) state.imageEditorNode = null;
+    };
+    imageEditor.append(element("summary", "单独修改当前图片"), form);
+    return imageEditor;
 }
 
 function renderText(slide) {
@@ -846,7 +988,12 @@ function renderText(slide) {
     $("deck-style-link").title = "所有页面共用的风格，点击修改";
 }
 
-function renderGallery(slide, nodes, jobs) {
+function previewImage(node) {
+    state.node = node;
+    render();
+}
+
+function renderGallery(slide, nodes, jobs, presentation, master, position) {
     const list = $("gallery");
     list.replaceChildren();
     $("version-count").textContent = nodes.length ? String(nodes.length) : "";
@@ -877,28 +1024,34 @@ function renderGallery(slide, nodes, jobs) {
         list.append(tile);
     }
     for (const node of nodes.toReversed()) {
-        const tile = button(undefined, () => {
-            state.node = node.id;
-            render();
-        }, "tile");
+        const tile = button(undefined, () => previewImage(node.id), "tile");
         tile.title = "#" + node.id + " · " + describe(node);
         tile.setAttribute("aria-label", tile.title);
-        if (node.id === state.node) {
+        const focused = node.id === presentation.focus?.id;
+        if (focused) {
             tile.classList.add("current");
             tile.setAttribute("aria-current", "true");
         }
         const box = element("span", undefined, "tile-box");
-        box.append(picture(node.id, "", true));
+        const candidate = pagePresentation(slide, nodes, node, master);
+        box.append(pageThumbnail(slide, position, candidate));
+        const label = element("span", undefined, "tile-caption");
+        label.append(element("span", "#" + node.id, "tile-label"));
         if (node.id === slide.selected_node_id) {
             const badge = element("span", undefined, "badge");
             badge.append(icon("check"), "采用");
-            box.append(badge);
+            label.append(badge);
+        } else if (focused && presentation.temporary) {
+            label.append(element("span", "预览中", "tile-label"));
+        } else if (presentation.assets.has(node.asset_id)) {
+            label.append(element("span", "布局中", "tile-label"));
         }
         if (node.library_item_id !== null) {
             box.append(element("span", "素材库", "source-badge"));
         }
-        tile.append(box, element("span", "#" + node.id, "tile-label"));
-        list.append(tile);
+        tile.append(box, label);
+        if (focused) list.prepend(tile);
+        else list.append(tile);
     }
     if (list.childElementCount === 0) {
         list.append(element("p", "生成或上传的图片都保存在这里。", "muted gallery-empty"));
@@ -913,10 +1066,9 @@ function renderExports(exports, slides) {
     const list = $("export-list");
     list.replaceChildren();
     const missing = slides.flatMap((slide, index) => slide.selected_node_id === null ? [index + 1] : []);
-    const disabled = !canEditProject() || slides.length === 0 || masterRenderInProgress();
+    const disabled = !canEditProject() || slides.length === 0;
     $("export-pptx").disabled = disabled;
     $("export-pdf").disabled = disabled || missing.length > 0;
-    renderMasterExportControls(slides);
     if (slides.length === 0) {
         list.append(element("p", "新建页面并为每页采用一张图片后即可导出。", "muted"));
     } else if (missing.length > 0) {
@@ -1151,8 +1303,8 @@ function setCount(value) {
     }
 }
 
-function watchJobs(ids) {
-    const group = { followed: false };
+function watchJobs(ids, replaceLayout = false) {
+    const group = { followed: false, replaceLayout };
     for (const id of ids) {
         state.watch.set(id, group);
     }

@@ -18,12 +18,12 @@
     <script src="/history-diff.js" defer></script>
     <link rel="stylesheet" href="/page-layout.css">
     <script src="/layout-shapes.js" defer></script>
+    <script src="/layout-text.js" defer></script>
     <script src="/layout-render.js" defer></script>
     <script src="/layout-editing.js" defer></script>
     <script src="/history-compare.js" defer></script>
     <script src="/library.js" defer></script>
     <script src="/page-layout.js" defer></script>
-    <script src="/deck-master.js" defer></script>
     <script src="/layout-generation.js" defer></script>
 </head>
 <body>
@@ -39,7 +39,6 @@
             <span id="deck-title" class="deck-title"></span>
         </div>
         <button id="style-button" class="ghost deck-only" disabled title="项目风格"><span data-icon="palette"></span><span class="label">项目风格</span></button>
-        <button id="master-button" type="button" class="ghost deck-only" disabled aria-label="项目母版" title="项目母版"><span data-icon="deck"></span><span class="label">项目母版</span></button>
         <button id="library-button" class="ghost deck-only" disabled title="素材库" aria-pressed="false" aria-controls="library"><span data-icon="image"></span><span class="label">素材库</span></button>
         <span class="topbar-spacer"></span>
         <span id="deck-cost" class="deck-cost deck-only"></span>
@@ -143,7 +142,7 @@
                     </div>
                     <button type="button" id="deck-style-link" class="link"></button>
                     <div class="submit-row">
-                        <button id="text-submit" type="submit" class="primary"><span data-icon="sparkle"></span><span id="text-submit-label">生成可编辑页面</span></button>
+                        <button id="text-submit" type="submit" class="primary" title="照片和插图会调用绘图模型，每页最多 3 张"><span data-icon="sparkle"></span><span id="text-submit-label">生成可编辑页面</span></button>
                     </div>
                     <div class="submit-row">
                         <div id="text-count" class="count-picker" role="group" aria-label="生图张数"></div>
@@ -199,6 +198,14 @@
             </div>
         </div>
     </main>
+    <dialog id="layout-options-dialog" aria-labelledby="layout-options-heading">
+        <div class="dialog-header">
+            <h2 id="layout-options-heading">布局方案</h2>
+            <button type="button" class="icon" aria-label="关闭" data-close="layout-options-dialog"><span data-icon="close"></span></button>
+        </div>
+        <p id="layout-options-status" class="muted" role="status" hidden></p>
+        <div id="layout-options-list"></div>
+    </dialog>
     <dialog id="page-layout-dialog" aria-labelledby="layout-heading">
         <div class="dialog-header">
             <h2 id="layout-heading">编辑页面布局</h2>
@@ -210,24 +217,10 @@
                     <button id="layout-candidates" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入候选图</button>
                     <button id="layout-materials" type="button" class="ghost" aria-expanded="false" aria-controls="layout-sources">插入素材</button>
                     <button id="layout-add-text" type="button" class="ghost">添加文字框</button>
-                    <button id="layout-page-number" type="button" class="ghost" hidden>插入页码</button>
-                    <select id="layout-shape-picker" aria-label="形状">
-                        <option value="rect">矩形</option>
-                        <option value="rounded">圆角矩形</option>
-                        <option value="circle">圆形</option>
-                        <option value="ellipse">椭圆</option>
-                        <option value="triangle">三角形</option>
-                        <option value="diamond">菱形</option>
-                        <option value="line">直线</option>
-                        <option value="arrow">箭头</option>
-                    </select>
-                    <button id="layout-add-shape" type="button" class="ghost">插入形状</button>
                     <button id="layout-undo" type="button" class="ghost" title="Ctrl+Z">撤销</button>
                     <button id="layout-redo" type="button" class="ghost" title="Ctrl+Y 或 Ctrl+Shift+Z">重做</button>
                     <label class="layout-snap"><input id="layout-snap" type="checkbox" checked> 吸附对齐</label>
-                    <label id="layout-master-option" class="layout-snap"><input id="layout-use-master" type="checkbox"> 本页启用母版</label>
                 </fieldset>
-                <p id="layout-master-note" class="muted" hidden>母版元素会叠加在已启用的页面上。「{页码}」会替换为实际页码。</p>
                 <div id="layout-canvas-shell" class="layout-canvas-shell">
                     <canvas id="layout-canvas" width="1600" height="900" role="img" aria-label="页面布局画布"></canvas>
                     <span id="layout-guide-x" class="layout-guide layout-guide-x" aria-hidden="true" hidden></span>
@@ -251,25 +244,20 @@
                     </div>
                     <div id="layout-text-properties" hidden>
                         <label class="layout-text-label" for="layout-text">文字内容</label>
-                        <textarea id="layout-text" rows="4" maxlength="360"></textarea>
+                        <textarea id="layout-text" rows="4" maxlength="360" aria-describedby="layout-text-help"></textarea>
+                        <p id="layout-text-help" class="muted">选中文字后可设置字体、字号和颜色。</p>
                         <div class="layout-fields">
+                            <label>字体<select id="layout-font">
+                                <option value="" disabled>混合字体</option>
+                                <option value="Microsoft YaHei">微软雅黑</option>
+                                <option value="SimSun">宋体</option>
+                                <option value="KaiTi">楷体</option>
+                                <option value="Arial">Arial</option>
+                                <option value="Times New Roman">Times New Roman</option>
+                            </select></label>
                             <label>字号<input id="layout-size" type="number" min="12" max="180" step="1"></label>
                             <label>文字颜色<input id="layout-color" type="color"></label>
-                        </div>
-                    </div>
-                    <label id="layout-rect-properties" hidden>填充颜色<input id="layout-rect-color" type="color"></label>
-                    <div id="layout-shape-properties" class="layout-fields" hidden>
-                        <label id="layout-shape-fill-label">形状填充<input id="layout-shape-color" type="color"></label>
-                        <label>描边颜色<input id="layout-stroke" type="color"></label>
-                        <label>描边宽度<input id="layout-stroke-width" type="number" min="0" max="24" step="1"></label>
-                        <div id="layout-direction-label" class="layout-direction-field" hidden>
-                            <label for="layout-direction">方向</label>
-                            <select id="layout-direction">
-                                <option value="right">向右</option>
-                                <option value="left">向左</option>
-                                <option value="up">向上</option>
-                                <option value="down">向下</option>
-                            </select>
+                            <button id="layout-apply-color" type="button" class="ghost">应用颜色</button>
                         </div>
                     </div>
                     <div class="layout-tools">
@@ -284,7 +272,6 @@
         <div class="layout-footer">
             <p id="layout-status" class="muted" role="status"></p>
             <div id="layout-actions" class="layout-tools" hidden>
-                <button id="layout-enable-all" type="button" class="ghost" hidden>保存并在全部页面启用</button>
                 <button id="layout-generate" type="button" class="ghost">生成整页候选图</button>
                 <button id="layout-save" type="button" class="primary">保存布局</button>
             </div>
@@ -331,7 +318,7 @@
                 <div class="field">
                     <label for="settings-layout-base">文本模型 API 地址</label>
                     <input id="settings-layout-base" type="url" maxlength="500" placeholder="https://服务地址/v1">
-                    <small>填写文本接口地址。Right Code 的 OpenAI 兼容地址为 https://api.site/v1。</small>
+                    <small>Right Code 的 GPT/Codex 填 https://api.site/v1，Gemini 填 https://api.site/v1beta/models。</small>
                 </div>
                 <div class="field">
                     <label for="settings-layout-model">文本模型名称</label>
@@ -352,14 +339,19 @@
             <label id="settings-remove-row" hidden><input type="checkbox" id="settings-remove"> 移除本机保存的密钥</label>
             <div class="field">
                 <label for="settings-model">绘图模型</label>
-                <input id="settings-model" list="settings-models" maxlength="100" required>
+                <input id="settings-model" list="settings-models" maxlength="100" required aria-describedby="settings-image-model-hint">
                 <datalist id="settings-models">
                     <option value="gpt-image-2"></option>
                     <option value="gpt-image-2.5-flare"></option>
                     <option value="gpt-image-2.5-sunburst"></option>
                     <option value="gpt-image-2.6-flare"></option>
                     <option value="gpt-image-2.6-sunburst"></option>
+                    <option value="gemini-3-pro-image-preview"></option>
+                    <option value="gemini-nano-banana-2.1"></option>
+                    <option value="qwen-image-3.0">阿里云百炼</option>
+                    <option value="qwen-image-3.0-pro">阿里云百炼</option>
                 </datalist>
+                <small id="settings-image-model-hint">千问图像模型可使用「组件生成」中配置的百炼工作空间地址和密钥。</small>
             </div>
             <div class="field">
                 <label for="settings-size">图片尺寸</label>
@@ -508,10 +500,6 @@
         <div class="export-actions">
             <button id="export-pptx" class="export-option"><span data-icon="slides"></span><strong>可编辑 PPTX</strong><small>可在 PowerPoint 中改文字、移动和缩放组件</small></button>
             <button id="export-pdf" class="export-option"><span data-icon="file"></span><strong>PDF</strong><small>适合分享和打印</small></button>
-        </div>
-        <div id="master-export-tools" class="layout-tools" hidden>
-            <button id="master-render-all" class="ghost" type="button">批量生成并采用母版页整图</button>
-            <span id="master-render-status" class="muted" role="status"></span>
         </div>
         <h3 class="subheading">导出记录</h3>
         <div id="export-list"></div>

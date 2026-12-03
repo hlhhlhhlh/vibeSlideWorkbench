@@ -27,12 +27,6 @@
 .layout-stage > .layout-tools {
     margin-bottom: 8px;
 }
-#layout-master-note {
-    margin: 0 0 8px;
-}
-#master-export-tools {
-    margin: 8px 0 12px;
-}
 .layout-generation-status {
     margin: 8px 12px;
     font-size: 12px;
@@ -126,11 +120,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
-.layout-fields label, .layout-direction-field, .layout-text-label {
-    display: grid;
-    gap: 4px;
-}
-#layout-rect-properties {
+.layout-fields label, .layout-text-label {
     display: grid;
     gap: 4px;
 }
@@ -142,8 +132,15 @@
     min-width: 0;
 }
 #layout-text {
-    margin: 4px 0 8px;
+    margin: 4px 0 0;
     resize: vertical;
+}
+#layout-text-help {
+    margin: 4px 0 8px;
+    font-size: 12px;
+}
+#layout-apply-color {
+    align-self: end;
 }
 .layout-sources {
     display: grid;
@@ -198,6 +195,36 @@
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
+}
+#layout-options-dialog {
+    width: min(910px, calc(100% - 24px));
+    max-height: calc(100dvh - 24px);
+}
+#layout-options-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 12px;
+}
+.layout-option {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.layout-option canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.layout-option-details {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+.layout-option-details small {
+    display: block;
+    margin-top: 2px;
 }
 @media (max-width: 720px) {
     .layout-workspace {

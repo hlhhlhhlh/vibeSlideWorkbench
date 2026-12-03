@@ -369,6 +369,7 @@ label {
     font-variant-numeric: tabular-nums;
 }
 .slide-card .thumb {
+    color-scheme: only light;
     border: 1px solid var(--line);
     box-shadow: var(--shadow-sm);
     transition: border-color .15s ease, box-shadow .15s ease;
@@ -519,6 +520,7 @@ span.thumb {
     place-items: center;
 }
 .preview img {
+    color-scheme: only light;
     width: 100%;
     height: 100%;
     object-fit: contain;
@@ -582,6 +584,16 @@ span.thumb {
 .edit-form:focus-within {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--ring), var(--shadow);
+}
+.page-revision-form {
+    margin-bottom: 12px;
+}
+.candidate-editor > summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 8px;
 }
 .edit-head {
     display: flex;
@@ -761,6 +773,7 @@ button.link:hover:not(:disabled) {
 }
 .tile {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
     min-width: 0;
     min-height: 0;
@@ -792,15 +805,24 @@ button.link:hover:not(:disabled) {
     background: var(--canvas);
     border: 1px solid var(--line);
 }
-.tile-box img {
+.tile-box img, .tile-box canvas {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
+    color-scheme: only light;
 }
-.tile-box .badge {
-    position: absolute;
-    top: 4px;
-    right: 4px;
+.tile-box canvas {
+    border: 0;
+    border-radius: 0;
+}
+.tile-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    min-height: 24px;
 }
 .tile-label {
     font-size: 11px;
@@ -849,6 +871,16 @@ button.link:hover:not(:disabled) {
 }
 .preview-bar .lineage {
     text-align: left;
+}
+.edit-image-target {
+    gap: 7px;
+}
+.edit-image-thumb {
+    width: 42px;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    border-radius: 3px;
+    color-scheme: only light;
 }
 button.adopted {
     color: var(--success);
@@ -1411,7 +1443,6 @@ dialog::backdrop {
 @media (max-width: 1120px) {
     #history-button .label,
     #style-button .label,
-    #master-button .label,
     #library-button .label {
         display: none;
     }

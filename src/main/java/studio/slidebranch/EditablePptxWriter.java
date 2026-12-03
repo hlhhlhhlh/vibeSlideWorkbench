@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.apache.poi.common.usermodel.fonts.FontGroup;
 import org.apache.poi.sl.usermodel.LineDecoration.DecorationShape;
 import org.apache.poi.sl.usermodel.PictureData.PictureType;
@@ -19,12 +20,14 @@ import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFPictureData;
 import org.apache.poi.xslf.usermodel.XSLFPictureShape;
 import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTextParagraph;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTPicture;
 import static studio.slidebranch.Database.number;
 
 final class EditablePptxWriter {
     private static final double SCALE = 0.6;
-    private static final String FONT = "Microsoft YaHei";
+    private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
     private final XMLSlideShow deck;
     private final Path assets;
@@ -78,19 +81,46 @@ final class EditablePptxWriter {
         box.setWordWrap(true);
         box.setTextAutofit(TextAutofit.NONE);
         box.clearText();
-        for (String line : layer.get("text").getAsString().split("\\R", -1)) {
-            var paragraph = box.addNewTextParagraph();
-            paragraph.setSpaceBefore(0.0);
-            paragraph.setSpaceAfter(0.0);
-            paragraph.setLineSpacing(115.0);
-            var run = paragraph.addNewTextRun();
-            run.setText(line);
-            run.setFontFamily(FONT);
-            run.setFontFamily(FONT, FontGroup.EAST_ASIAN);
-            run.setFontSize(scaled(layer, "fontSize"));
-            run.setFontColor(color(layer, "color"));
-            run.setBold(true);
+        String text = layer.get("text").getAsString();
+        var breaks = LINE_BREAK.matcher(text);
+        int start = 0;
+        while (breaks.find()) {
+            addTextLine(box, layer, text, start, breaks.start());
+            start = breaks.end();
         }
+        addTextLine(box, layer, text, start, text.length());
+    }
+
+    private static void addTextLine(XSLFTextShape box, JsonObject layer, String text, int start, int end) {
+        var paragraph = box.addNewTextParagraph();
+        paragraph.setSpaceBefore(0.0);
+        paragraph.setSpaceAfter(0.0);
+        paragraph.setLineSpacing(115.0);
+        var runs = layer.getAsJsonArray("runs");
+        int offset = start;
+        if (runs != null) {
+            for (var item : runs) {
+                var style = item.getAsJsonObject();
+                int from = Math.max(start, style.get("start").getAsInt());
+                int to = Math.min(end, style.get("end").getAsInt());
+                if (from >= to) continue;
+                if (offset < from) addTextRun(paragraph, text.substring(offset, from), layer);
+                addTextRun(paragraph, text.substring(from, to), style);
+                offset = to;
+            }
+        }
+        if (offset < end || start == end) addTextRun(paragraph, text.substring(offset, end), layer);
+    }
+
+    private static void addTextRun(XSLFTextParagraph paragraph, String text, JsonObject style) {
+        var run = paragraph.addNewTextRun();
+        run.setText(text);
+        String font = style.has("fontFamily") ? style.get("fontFamily").getAsString() : PageLayouts.DEFAULT_FONT;
+        run.setFontFamily(font);
+        run.setFontFamily(font, FontGroup.EAST_ASIAN);
+        run.setFontSize(scaled(style, "fontSize"));
+        run.setFontColor(color(style, "color"));
+        run.setBold(true);
     }
 
     private static void addShape(XSLFSlide slide, JsonObject layer, Rectangle2D frame, String kind, boolean outlined) {

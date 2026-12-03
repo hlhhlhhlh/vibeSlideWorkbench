@@ -13,10 +13,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
 final class RightApi {
+    private static final List<String> GEMINI_ASPECT_RATIOS = List.of(
+            "1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9");
     private final HttpClient client;
     private final String key;
     private final String base = Images.environment("RIGHTAPI_BASE", "https://api.site/v1").replaceAll("/+$", "");
@@ -34,6 +37,13 @@ final class RightApi {
         if (!configured()) {
             throw new IOException("请配置 RIGHTAPI_KEY 后重试。");
         }
+        boolean gemini = model.startsWith("gemini-") || model.startsWith("nano-banana");
+        HttpRequest submit = gemini ? geminiRequest(model, size, prompt, parent)
+                : openAiRequest(model, size, prompt, parent);
+        return awaitImage(json(submit), gemini, taskSubmitted);
+    }
+
+    private HttpRequest openAiRequest(String model, String size, String prompt, Path parent) throws IOException {
         var body = new JsonObject();
         body.addProperty("model", model);
         body.addProperty("size", size);
@@ -43,19 +53,77 @@ final class RightApi {
         String path = "/images/generations";
         if (parent != null) {
             path = "/images/edits";
-            String mime = "image/png";
-            if (parent.toString().endsWith(".jpeg")) {
-                mime = "image/jpeg";
-            }
             var inputs = new JsonArray();
-            inputs.add("data:" + mime + ";base64," + Base64.getEncoder().encodeToString(Files.readAllBytes(parent)));
+            inputs.add("data:" + imageMime(parent) + ";base64," + encodedImage(parent));
             body.add("image", inputs);
         }
 
-        var submit = request(path)
-                .header("Content-Type", "application/json")
+        return submit(request(path), body);
+    }
+
+    private HttpRequest geminiRequest(String model, String size, String prompt, Path parent) throws IOException {
+        if (!model.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")) {
+            throw new IOException("Gemini 绘图模型名称无效。");
+        }
+        var body = GeminiContent.textRequest(prompt);
+        body.addProperty("async", true);
+        if (!"auto".equals(size)) {
+            var config = new JsonObject();
+            config.add("imageConfig", geminiImageSize(size));
+            body.add("generationConfig", config);
+        }
+        if (parent != null) {
+            var inline = new JsonObject();
+            inline.addProperty("mime_type", imageMime(parent));
+            inline.addProperty("data", encodedImage(parent));
+            var part = new JsonObject();
+            part.add("inline_data", inline);
+            body.getAsJsonArray("contents").get(0).getAsJsonObject().getAsJsonArray("parts").add(part);
+        }
+        URI endpoint = URI.create(base).resolve("/v1beta/models/" + model + ":generateContent");
+        return submit(request(endpoint), body);
+    }
+
+    private static JsonObject geminiImageSize(String size) throws IOException {
+        if (!size.matches("[1-9][0-9]{0,3}x[1-9][0-9]{0,3}")) {
+            throw new IOException("Gemini 绘图尺寸须使用宽x高，例如 1536x864。");
+        }
+        String[] dimensions = size.split("x");
+        int width = Integer.parseInt(dimensions[0]);
+        int height = Integer.parseInt(dimensions[1]);
+        String selected = GEMINI_ASPECT_RATIOS.getFirst();
+        double nearest = Double.POSITIVE_INFINITY;
+        for (String ratio : GEMINI_ASPECT_RATIOS) {
+            String[] sides = ratio.split(":");
+            double scale = (double) width * Integer.parseInt(sides[1]) / height / Integer.parseInt(sides[0]);
+            double difference = Math.abs(Math.log(scale));
+            if (difference < nearest) {
+                selected = ratio;
+                nearest = difference;
+            }
+        }
+        var config = new JsonObject();
+        config.addProperty("aspectRatio", selected);
+        int longest = Math.max(width, height);
+        config.addProperty("imageSize", longest >= 3500 ? "4K" : longest >= 1800 ? "2K" : "1K");
+        return config;
+    }
+
+    private static String imageMime(Path path) {
+        String name = path.toString();
+        return name.endsWith(".jpeg") || name.endsWith(".jpg") ? "image/jpeg" : "image/png";
+    }
+
+    private static String encodedImage(Path path) throws IOException {
+        return Base64.getEncoder().encodeToString(Files.readAllBytes(path));
+    }
+
+    private static HttpRequest submit(HttpRequest.Builder builder, JsonObject body) {
+        return builder.header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-        JsonObject result = json(submit);
+    }
+
+    private byte[] awaitImage(JsonObject result, boolean gemini, Consumer<String> taskSubmitted) throws Exception {
         String taskId = "";
         long deadline = System.nanoTime() + Duration.ofMinutes(10).toNanos();
         while (true) {
@@ -72,6 +140,9 @@ final class RightApi {
             }
             if (Set.of("failed", "expired", "canceled").contains(status)) {
                 throw new IOException("RightAPI 任务 " + taskId + " " + status + "。" + message(result));
+            }
+            if (gemini && result.has("candidates")) {
+                return download(GeminiContent.text(result).strip());
             }
             if (result.has("data")) {
                 var items = result.getAsJsonArray("data");
@@ -92,7 +163,11 @@ final class RightApi {
     }
 
     private HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(URI.create(base + path))
+        return request(URI.create(base + path));
+    }
+
+    private HttpRequest.Builder request(URI endpoint) {
+        return HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofSeconds(60))
                 .header("Authorization", "Bearer " + key);
     }

@@ -17,12 +17,14 @@ final class Studio {
     private static final Gson JSON = new Gson();
     final Database db;
     final LocalSettings settings;
+    final LayoutImageEdits layoutImageEdits;
     volatile Images images;
     final Path assets;
     final Path exports;
 
     Studio(Database db, Path data) throws Exception {
         this.db = db;
+        layoutImageEdits = new LayoutImageEdits(db);
         settings = new LocalSettings(data);
         images = settings.images();
         assets = Files.createDirectories(data.resolve("assets"));
@@ -75,7 +77,10 @@ final class Studio {
         return db.transaction(() -> Map.of(
                 "deck", db.one("SELECT * FROM decks WHERE id=? AND deleted_at IS NULL", id),
                 "slides", db.rows("""
-                        SELECT s.*, s.requirements_revision AS board_id FROM slides s
+                        SELECT s.id,s.deck_id,s.position,s.title,s.selected_node_id,s.deleted_at,s.page_type,
+                            s.required_text,s.content,s.local_style,s.requirements_revision,s.purge_after,
+                            s.purged_at,s.edit_revision,s.layout_json,s.use_master,s.requirements_revision AS board_id,
+                            json_array_length(s.layout_options_json) AS layout_option_count FROM slides s
                         WHERE deck_id=? AND deleted_at IS NULL ORDER BY position
                         """, id),
                 "trash", db.rows("""
@@ -206,7 +211,7 @@ final class Studio {
         });
     }
 
-    private Map<String, Object> requirements(long slide, Long expected) throws SQLException {
+    Map<String, Object> requirements(long slide, Long expected) throws SQLException {
         var current = db.one("""
                 SELECT s.*, d.style FROM slides s JOIN decks d ON d.id=s.deck_id
                 WHERE s.id=? AND s.deleted_at IS NULL AND d.deleted_at IS NULL
@@ -253,8 +258,15 @@ final class Studio {
     }
 
     long enqueue(long slide, Long expected, Long parent, String instruction) throws Exception {
+        return enqueue(slide, expected, parent, instruction, null);
+    }
+
+    long enqueue(long slide, Long expected, Long parent, String instruction, Long layoutRevision) throws Exception {
         return db.transaction(() -> {
             var current = requirements(slide, expected);
+            if (layoutRevision != null && (parent == null || !layoutImageEdits.canEdit(slide, layoutRevision, parent))) {
+                throw new Problem(409, "布局中的原图或页面已更新，请刷新后再修改。");
+            }
             String prompt = instruction;
             if (parent == null) {
                 var lines = new java.util.ArrayList<String>();
@@ -288,16 +300,21 @@ final class Studio {
                     }
                 }
             }
-            return insertJob(slide, parent, null, snapshot(current), prompt);
+            return insertJob(slide, parent, null, snapshot(current, layoutRevision), prompt);
         });
     }
 
-    private static String snapshot(Map<String, Object> current) {
+    static String snapshot(Map<String, Object> current) {
+        return snapshot(current, null);
+    }
+
+    private static String snapshot(Map<String, Object> current, Long layoutRevision) {
         var result = new LinkedHashMap<String, Object>();
         result.put("revision", current.get("requirements_revision"));
         for (String field : List.of("page_type", "required_text", "content", "local_style", "style")) {
             result.put(field, current.get(field));
         }
+        if (layoutRevision != null) result.put("replace_layout_revision", layoutRevision);
         return JSON.toJson(result);
     }
 
@@ -520,7 +537,37 @@ final class Studio {
     }
 
     private long insertJob(long slide, Object source, Long retryOf, String snapshot, String instruction) throws SQLException {
+        return insertJob(images, slide, source, retryOf, snapshot, instruction);
+    }
+
+    List<Long> enqueueLayoutPictures(long slide, String snapshot, List<LayoutPlan.Picture> pictures) throws SQLException {
         Images configured = images;
+        if (configured.provider().equals("demo")) {
+            throw new Problem(409, "此布局需要图片组件。请先在设置中连接生图服务。");
+        }
+        var jobs = new ArrayList<Long>();
+        for (var picture : pictures) {
+            Long parent = picture.referenceAsset() == null ? null : layoutReferenceNode(slide, picture.referenceAsset());
+            String prompt = picture.prompt() + (parent == null
+                    ? "\n请生成一张可放入演示文稿的独立图片，留出少量安全边距。"
+                    : "\n请修改参考图，保留未要求修改的画面。");
+            jobs.add(insertJob(configured, slide, parent, null, snapshot,
+                    prompt + "画面只包含该图片组件，不要添加整页版式、占位文字或水印。"));
+        }
+        return jobs;
+    }
+
+    private long layoutReferenceNode(long slide, long asset) throws SQLException {
+        db.one("SELECT id FROM assets WHERE id=? AND purged_at IS NULL", asset);
+        var nodes = db.rows("""
+                SELECT id FROM image_nodes WHERE slide_id=? AND asset_id=? AND deleted_at IS NULL AND cleared_at IS NULL
+                ORDER BY id DESC LIMIT 1
+                """, slide, asset);
+        return nodes.isEmpty() ? addRestoredImage(slide, asset) : number(nodes.getFirst(), "id");
+    }
+
+    private long insertJob(Images configured, long slide, Object source, Long retryOf, String snapshot, String instruction)
+            throws SQLException {
         String provider = configured.provider();
         String model = configured.model();
         Integer price = unitPrice(provider, model);
@@ -603,9 +650,13 @@ final class Studio {
             db.transaction(() -> {
                 var file = Images.save(assets, output);
                 // Keep completed results and their cost even if the page was deleted during the API call.
-                db.insert("""
+                long node = db.insert("""
                         INSERT INTO image_nodes(slide_id,asset_id,job_id) VALUES(?,?,?)
                         """, slide, saveAsset(file), jobId);
+                var snapshot = JsonParser.parseString((String) job.get("requirements_snapshot_json")).getAsJsonObject();
+                if (snapshot.has("replace_layout_revision")) {
+                    layoutImageEdits.apply(slide, snapshot.get("replace_layout_revision").getAsLong(), node);
+                }
                 db.execute("""
                         UPDATE generation_jobs SET status='succeeded', finished_at=CURRENT_TIMESTAMP,
                             estimated_cost_cents=unit_price_cents,

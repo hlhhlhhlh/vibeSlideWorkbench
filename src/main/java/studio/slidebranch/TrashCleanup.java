@@ -54,7 +54,8 @@ final class TrashCleanup {
 
     void finalizePurges() throws SQLException {
         db.execute("""
-                UPDATE slides AS s SET purged_at=CURRENT_TIMESTAMP, deleted_at=COALESCE(s.deleted_at,CURRENT_TIMESTAMP)
+                UPDATE slides AS s SET purged_at=CURRENT_TIMESTAMP, deleted_at=COALESCE(s.deleted_at,CURRENT_TIMESTAMP),
+                    layout_options_json='[]'
                 WHERE s.purged_at IS NULL AND EXISTS (SELECT 1 FROM decks d WHERE d.id=s.deck_id AND d.purged_at IS NOT NULL)
                 """);
         db.execute("""
@@ -92,7 +93,7 @@ final class TrashCleanup {
 
     private int expireSlides(Long id) throws SQLException {
         return db.execute("""
-                UPDATE slides AS s SET purged_at=CURRENT_TIMESTAMP
+                UPDATE slides AS s SET purged_at=CURRENT_TIMESTAMP, layout_options_json='[]'
                 WHERE s.deleted_at IS NOT NULL AND s.purged_at IS NULL
                     AND ((? IS NULL AND s.purge_after<=CURRENT_TIMESTAMP) OR s.id=?)
                     AND EXISTS (SELECT 1 FROM decks d WHERE d.id=s.deck_id AND d.deleted_at IS NULL)
@@ -125,6 +126,7 @@ final class TrashCleanup {
                     AND NOT EXISTS (SELECT 1 FROM deck_version_slides v WHERE v.asset_id=a.id)
                     AND NOT EXISTS (SELECT 1 FROM slides s, json_each(s.layout_json) layer
                         WHERE s.purged_at IS NULL AND layer.value->>'assetId'=a.id)
+                    AND NOT EXISTS (SELECT 1 FROM slide_layout_option_assets o WHERE o.asset_id=a.id)
                     AND NOT EXISTS (SELECT 1 FROM deck_version_slides v, json_each(v.layout_json) layer
                         WHERE layer.value->>'assetId'=a.id)
                     AND NOT EXISTS (SELECT 1 FROM decks d, json_each(d.master_layout_json) layer

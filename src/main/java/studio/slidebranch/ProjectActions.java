@@ -63,11 +63,13 @@ final class ProjectActions {
         return value.getAsString().strip();
     }
 
-    List<Long> generate(long slide, Long revision, Long parent, String instruction, int count) throws Exception {
+    List<Long> generate(long slide, Long revision, Long parent, String instruction, int count, Long layoutRevision)
+            throws Exception {
+        if (layoutRevision != null && count != 1) throw new Problem(400, "生成多张修改图后，请选择一张应用到布局。");
         return db.transaction(() -> {
             var jobs = new ArrayList<Long>();
             for (int index = 0; index < count; index++) {
-                jobs.add(studio.enqueue(slide, revision, parent, instruction));
+                jobs.add(studio.enqueue(slide, revision, parent, instruction, layoutRevision));
             }
             return jobs;
         });
@@ -82,7 +84,7 @@ final class ProjectActions {
             }
             var jobs = new ArrayList<Long>();
             for (var page : pages) {
-                jobs.addAll(generate(number(page, "id"), null, null, "", count));
+                jobs.addAll(generate(number(page, "id"), null, null, "", count, null));
             }
             return jobs;
         });
@@ -102,6 +104,8 @@ final class ProjectActions {
                         SELECT layer.value->>'assetId' FROM slides s, json_each(s.layout_json) layer
                         WHERE s.deck_id=? AND s.purged_at IS NULL AND layer.value->>'type'='image'
                         UNION
+                        SELECT asset_id FROM slide_layout_option_assets WHERE deck_id=?
+                        UNION
                         SELECT layer.value->>'assetId' FROM deck_versions v JOIN deck_version_slides p ON p.version_id=v.id,
                             json_each(p.layout_json) layer WHERE v.deck_id=? AND layer.value->>'type'='image'
                         UNION
@@ -111,7 +115,7 @@ final class ProjectActions {
                         SELECT layer.value->>'assetId' FROM deck_versions v, json_each(v.master_layout_json) layer
                         WHERE v.deck_id=? AND layer.value->>'type'='image'
                     ) used ON used.asset_id=a.id WHERE a.purged_at IS NULL
-                    """, deck, deck, deck, deck, deck, deck)) {
+                    """, deck, deck, deck, deck, deck, deck, deck)) {
                 var path = studio.assets.resolve((String) asset.get("storage_key"));
                 if (Files.isRegularFile(path)) {
                     imageBytes += Files.size(path);
