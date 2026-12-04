@@ -1181,10 +1181,6 @@ dialog::backdrop {
     gap: 3px 12px;
     overflow-wrap: anywhere;
 }
-.history-edit {
-    border: 1px solid var(--line);
-    border-radius: 8px;
-}
 .history-event strong, .history-event small:first-of-type {
     grid-column: 1;
 }

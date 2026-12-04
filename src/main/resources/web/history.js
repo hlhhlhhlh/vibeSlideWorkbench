@@ -9,18 +9,6 @@ const historyUntil = $("history-until");
 const historyMore = $("history-more");
 const historyDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long" });
 const historyTime = new Intl.DateTimeFormat("zh-CN", { timeStyle: "medium", hour12: false });
-const historyActions = {
-    PAGE_ADDED: "新增页面",
-    PAGE_DELETED: "删除页面",
-    PAGE_RECOVERED: "从回收站恢复页面",
-    PAGE_RENAMED: "重命名页面",
-    PAGE_MOVED: "调整页面顺序",
-    REQUIREMENTS_CHANGED: "编辑页面要求",
-    IMAGE_ADOPTED: "采用图片",
-    IMAGE_UNADOPTED: "取消采用图片",
-    VERSION_SAVED: "保存版本",
-    PAGE_RESTORED: "从历史版本恢复页面"
-};
 let historyContext;
 
 function versionPath(deck, version) {
@@ -42,7 +30,7 @@ function openProjectHistory(deck) {
 
 function renderHistoryEditors(editors, selected) {
     const options = editors.map((editor) => new Option(editor.name, String(editor.id)));
-    historyEditor.replaceChildren(new Option("全部编辑者", ""), ...options);
+    historyEditor.replaceChildren(new Option("全部保存人", ""), ...options);
     historyEditor.value = options.some((option) => option.value === selected) ? selected : "";
 }
 
@@ -72,17 +60,17 @@ async function loadProjectTimeline(context, append = false) {
         historyList.replaceChildren();
         historyMore.hidden = true;
     }
-    historyStatus.textContent = "正在加载版本和编辑记录…";
+    historyStatus.textContent = "正在加载已保存的版本…";
     try {
         const path = "/decks/" + context.deck + "/timeline" + historyQuery(context.filters, context.before);
         const { entries, editors, nextBefore } = await api(path);
         if (!currentTimelineRequest(context, request)) return;
         context.editors = editors;
         renderHistoryEditors(editors, historyEditor.value);
-        for (const entry of entries) appendHistoryEvent(context, entry);
+        for (const entry of entries) appendHistoryVersion(context, entry);
         context.before = nextBefore;
         historyMore.hidden = nextBefore === null;
-        historyStatus.textContent = historyList.childElementCount ? "" : "没有符合条件的版本或编辑记录。";
+        historyStatus.textContent = historyList.childElementCount ? "" : "没有符合条件的已保存版本。";
     } catch (error) {
         if (currentTimelineRequest(context, request)) historyStatus.textContent = error.message;
     } finally {
@@ -97,7 +85,7 @@ function currentTimelineRequest(context, request) {
     return historyContext === context && context.request === request && historyDialog.open;
 }
 
-function appendHistoryEvent(context, entry) {
+function appendHistoryVersion(context, entry) {
     const date = new Date(entry.created_at.replace(" ", "T") + "Z");
     const day = historyDate.format(date);
     if (context.day !== day) {
@@ -108,8 +96,7 @@ function appendHistoryEvent(context, entry) {
         historyList.append(group);
     }
     const item = element("li");
-    const saved = entry.action === "VERSION_SAVED" && entry.version_id !== null;
-    item.append(saved ? historyVersionEntry(context.deck, entry, date) : historyActivityEntry(entry, date));
+    item.append(historyVersionEntry(context.deck, entry, date));
     context.events.append(item);
 }
 
@@ -119,19 +106,6 @@ function historyVersionEntry(deck, entry, date) {
         element("small", [entry.actor, historyTime.format(date), entry.page_count + " 页"].join(" · "), "muted"),
         element("small", "查看对比 ›", "history-entry-action"));
     return control;
-}
-
-function historyActivityEntry(entry, date) {
-    const item = element("div", undefined, "history-event history-edit");
-    const details = [entry.actor, historyTime.format(date)];
-    if (entry.page_number !== null) {
-        details.push("第 " + entry.page_number + " 页" + (entry.page_title ? "「" + entry.page_title + "」" : ""));
-    }
-    if (entry.version_name !== null) details.push("版本「" + entry.version_name + "」");
-    if (entry.action === "VERSION_SAVED") details.push("版本已删除");
-    item.append(element("strong", historyActions[entry.action] ?? "项目操作"),
-        element("small", details.join(" · "), "muted"));
-    return item;
 }
 
 async function flushHistoryEdits(deck) {
