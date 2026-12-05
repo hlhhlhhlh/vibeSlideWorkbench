@@ -35,30 +35,25 @@ final class Studio {
     }
 
     long createDeck(String title, String style, Long owner) throws Exception {
-        return db.transaction(() -> {
-            if (owner == null && !db.rows("SELECT id FROM users LIMIT 1").isEmpty()) {
-                throw new Problem(401, "请先登录。");
-            }
-            return db.insert("INSERT INTO decks(title,style,owner_id) VALUES(?,?,?)", title, style, owner);
-        });
+        return db.insert("INSERT INTO decks(title,style,owner_id) VALUES(?,?,?)", title, style, owner);
     }
 
     // 首页的项目列表：页数、封面（第一页采用的图片）和最近修改时间
-    List<Map<String, Object>> decks(Long accountId) throws Exception {
+    List<Map<String, Object>> decks(Collaboration.Client client) throws Exception {
         var rows = db.rows("""
-                WITH account(id) AS (VALUES (?))
+                WITH client(id,local) AS (VALUES (?,?))
                 SELECT d.id, d.title, d.created_at,
-                    CASE WHEN account.id IS NULL OR d.owner_id=account.id THEN 'owner' ELSE m.permission END AS access,
+                    CASE WHEN d.owner_id IS NULL OR d.owner_id=client.id THEN 'owner' ELSE m.permission END AS access,
                     (SELECT COUNT(*) FROM slides s WHERE s.deck_id=d.id AND s.deleted_at IS NULL) AS slide_count,
                     (SELECT s.selected_node_id FROM slides s WHERE s.deck_id=d.id AND s.deleted_at IS NULL
                         ORDER BY s.position LIMIT 1) AS cover_node_id,
                     COALESCE((SELECT MAX(n.created_at) FROM image_nodes n JOIN slides s ON s.id=n.slide_id
                         WHERE s.deck_id=d.id), d.created_at) AS updated_at
-                FROM decks d CROSS JOIN account LEFT JOIN deck_members m ON m.deck_id=d.id AND m.user_id=account.id
-                WHERE d.deleted_at IS NULL AND (d.owner_id=account.id OR m.user_id IS NOT NULL
-                    OR (account.id IS NULL AND NOT EXISTS (SELECT 1 FROM users)))
+                FROM decks d CROSS JOIN client LEFT JOIN deck_members m ON m.deck_id=d.id AND m.user_id=client.id
+                WHERE d.deleted_at IS NULL AND (d.owner_id=client.id OR m.user_id IS NOT NULL
+                    OR (client.local AND d.owner_id IS NULL))
                 ORDER BY updated_at DESC, d.id DESC
-                """, accountId);
+                """, client.accountId(), client.local());
         for (var row : rows) {
             row.put("storage", new ProjectActions(this).storage(number(row, "id")));
         }

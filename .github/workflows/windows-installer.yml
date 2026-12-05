@@ -54,6 +54,74 @@ jobs:
           name: SlideBranch-Windows-x64
           path: target/windows-installer/SlideBranch-Setup-x64.exe
           if-no-files-found: error
+  electron:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build Windows x64 Electron installer
+        shell: pwsh
+        env:
+          SLIDEBRANCH_CLOUD_URL: ${{ vars.SLIDEBRANCH_CLOUD_URL }}
+        run: ./packaging/electron/build.ps1
+      - name: Verify the installed Electron workbench starts and stops
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $install = Join-Path $env:RUNNER_TEMP 'SlideBranch-electron-install'
+          $env:SLIDEBRANCH_DATA = Join-Path $env:RUNNER_TEMP 'SlideBranch-electron-data'
+          $env:SLIDEBRANCH_PORT = '18368'
+          $setupPath = 'target/electron-installer/SlideBranch-Electron-Setup-x64.exe'
+          $setup = Start-Process $setupPath -ArgumentList '/VERYSILENT', '/NORESTART', ("/DIR=`"$install`"") -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
+              throw "Installer exited with $($setup.ExitCode)."
+          }
+
+          $address = 'http://127.0.0.1:18368/'
+          $app = Start-Process (Join-Path $install 'SlideBranch.exe') -PassThru
+          try {
+              $ready = $false
+              for ($attempt = 0; $attempt -lt 60; $attempt++) {
+                  $app.Refresh()
+                  if ($app.HasExited) {
+                      throw 'Electron exited before the workbench opened.'
+                  }
+                  if ($app.MainWindowTitle -eq 'SlideBranch · 演示稿工作台') {
+                      $page = Invoke-WebRequest $address -TimeoutSec 2
+                      if ($page.Content -match '<title>SlideBranch') {
+                          $ready = $true
+                          break
+                      }
+                  }
+                  Start-Sleep -Seconds 1
+              }
+              if (!$ready) {
+                  throw 'The installed Electron app did not open the workbench.'
+              }
+              if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) {
+                  throw 'The installed Electron app did not shut down cleanly.'
+              }
+              if (Test-NetConnection -ComputerName 127.0.0.1 -Port 18368 -InformationLevel Quiet -WarningAction SilentlyContinue) {
+                  throw 'The local HTTP server kept running after Electron closed.'
+              }
+          } finally {
+              if (!$app.HasExited) {
+                  Stop-Process -Id $app.Id -Force
+              }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SlideBranch-Electron-Windows-x64
+          path: target/electron-installer/SlideBranch-Electron-Setup-x64.exe
+          if-no-files-found: error
+
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')

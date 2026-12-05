@@ -1,0 +1,14 @@
+[Unit]
+Description=SlideBranch cloud account and gallery
+ConditionPathExists=%h/.local/lib/slidebranch-cloud/slidebranch-cloud.jar
+
+[Service]
+Type=exec
+WorkingDirectory=%h
+EnvironmentFile=%h/.config/slidebranch-cloud/cloud.env
+ExecStart=/usr/bin/java -jar %h/.local/lib/slidebranch-cloud/slidebranch-cloud.jar
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

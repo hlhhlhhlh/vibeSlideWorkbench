@@ -37,9 +37,60 @@
                 <version>3.13.0</version>
             </plugin>
             <plugin>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.1</version>
+                <configuration>
+                    <forceCreation>true</forceCreation>
+                </configuration>
+            </plugin>
+            <plugin>
                 <artifactId>maven-shade-plugin</artifactId>
                 <version>3.6.1</version>
                 <executions>
+                    <execution>
+                        <id>cloud-jar</id>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <outputFile>${project.build.directory}/slidebranch-cloud.jar</outputFile>
+                            <artifactSet>
+                                <includes>
+                                    <include>studio.slidebranch:slidebranch</include>
+                                    <include>org.xerial:sqlite-jdbc</include>
+                                    <include>com.google.code.gson:gson</include>
+                                    <include>com.google.errorprone:error_prone_annotations</include>
+                                    <include>org.slf4j:slf4j-api</include>
+                                </includes>
+                            </artifactSet>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                    </excludes>
+                                </filter>
+                                <filter>
+                                    <artifact>studio.slidebranch:slidebranch</artifact>
+                                    <includes>
+                                        <include>studio/slidebranch/Problem.class</include>
+                                        <include>studio/slidebranch/cloud/**</include>
+                                        <include>studio/slidebranch/shared/**</include>
+                                        <include>cloud-gallery/**</include>
+                                    </includes>
+                                </filter>
+                            </filters>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>studio.slidebranch.cloud.CloudMain</mainClass>
+                                    <manifestEntries><Multi-Release>true</Multi-Release></manifestEntries>
+                                </transformer>
+                            </transformers>
+                        </configuration>
+                    </execution>
                     <execution>
                         <phase>package</phase>
                         <goals><goal>shade</goal></goals>
@@ -52,6 +103,13 @@
                                         <exclude>META-INF/*.SF</exclude>
                                         <exclude>META-INF/*.RSA</exclude>
                                         <exclude>META-INF/*.DSA</exclude>
+                                    </excludes>
+                                </filter>
+                                <filter>
+                                    <artifact>studio.slidebranch:slidebranch</artifact>
+                                    <excludes>
+                                        <exclude>studio/slidebranch/cloud/**</exclude>
+                                        <exclude>cloud-gallery/**</exclude>
                                     </excludes>
                                 </filter>
                             </filters>

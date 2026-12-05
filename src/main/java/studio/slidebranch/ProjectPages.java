@@ -14,17 +14,17 @@ import static studio.slidebranch.ProjectActivity.Action.REQUIREMENTS_CHANGED;
 final class ProjectPages {
     private final Studio studio;
     private final Database db;
-    private final Accounts accounts;
+    private final Collaboration collaboration;
     private final ProjectActivity activity;
 
-    ProjectPages(Studio studio, Accounts accounts, ProjectActivity activity) {
+    ProjectPages(Studio studio, Collaboration collaboration, ProjectActivity activity) {
         this.studio = studio;
         db = studio.db;
-        this.accounts = accounts;
+        this.collaboration = collaboration;
         this.activity = activity;
     }
 
-    long add(Accounts.User user, long deck, String title, Long after) throws Exception {
+    long add(Collaboration.Client user, long deck, String title, Long after) throws Exception {
         return db.transaction(() -> {
             requireEditor(user, deck);
             long slide = studio.addSlide(deck, title, after);
@@ -33,7 +33,7 @@ final class ProjectPages {
         });
     }
 
-    void rename(Accounts.User user, long slide, String title) throws Exception {
+    void rename(Collaboration.Client user, long slide, String title) throws Exception {
         db.transaction(() -> {
             var page = editablePage(user, slide);
             if (!title.equals(page.get("title"))) {
@@ -44,29 +44,42 @@ final class ProjectPages {
         });
     }
 
-    void move(Accounts.User user, long slide, Long position, String direction) throws Exception {
+    void move(Collaboration.Client user, long slide, Long position, String direction) throws Exception {
         db.transaction(() -> {
             editablePage(user, slide);
-            boolean moved = position == null ? studio.move(slide, direction) : studio.moveTo(slide, position);
-            if (moved) activity.recordPage(user, slide, PAGE_MOVED);
-            return null;
-        });
-    }
-
-    void select(Accounts.User user, long slide, Long node) throws Exception {
-        db.transaction(() -> {
-            var page = editablePage(user, slide);
-            studio.select(slide, node);
-            Object previous = page.get("selected_node_id");
-            Long selected = previous == null ? null : ((Number) previous).longValue();
-            if (!Objects.equals(selected, node)) {
-                activity.recordPage(user, slide, node == null ? IMAGE_UNADOPTED : IMAGE_ADOPTED);
+            boolean moved;
+            if (position == null) {
+                moved = studio.move(slide, direction);
+            } else {
+                moved = studio.moveTo(slide, position);
+            }
+            if (moved) {
+                activity.recordPage(user, slide, PAGE_MOVED);
             }
             return null;
         });
     }
 
-    long saveRequirements(Accounts.User user, long slide, Long expected, String type,
+    void select(Collaboration.Client user, long slide, Long node) throws Exception {
+        db.transaction(() -> {
+            var page = editablePage(user, slide);
+            studio.select(slide, node);
+            Long previous = null;
+            if (page.get("selected_node_id") instanceof Number selected) {
+                previous = selected.longValue();
+            }
+            if (!Objects.equals(previous, node)) {
+                if (node == null) {
+                    activity.recordPage(user, slide, IMAGE_UNADOPTED);
+                } else {
+                    activity.recordPage(user, slide, IMAGE_ADOPTED);
+                }
+            }
+            return null;
+        });
+    }
+
+    long saveRequirements(Collaboration.Client user, long slide, Long expected, String type,
             String text, String content, String style) throws Exception {
         return db.transaction(() -> {
             var page = editablePage(user, slide);
@@ -78,13 +91,13 @@ final class ProjectPages {
         });
     }
 
-    private Map<String, Object> editablePage(Accounts.User user, long slide) throws SQLException {
+    private Map<String, Object> editablePage(Collaboration.Client user, long slide) throws SQLException {
         var page = studio.activeSlide(slide);
         requireEditor(user, number(page, "deck_id"));
         return page;
     }
 
-    private void requireEditor(Accounts.User user, long deck) throws SQLException {
-        accounts.projectAccess(user, deck).require(Accounts.Access.EDITOR);
+    private void requireEditor(Collaboration.Client user, long deck) throws SQLException {
+        collaboration.projectAccess(user, deck).require(Collaboration.Access.EDITOR);
     }
 }

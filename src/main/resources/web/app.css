@@ -2270,7 +2270,6 @@ button.count-option[aria-pressed="true"]:hover:not(:disabled) {
 .invite-link-row { display: flex; gap: 8px; margin-top: 4px; align-items: stretch; }
 .invite-link-row input { flex: 1; min-width: 0; }
 #invite-status { margin: 0; }
-body[data-account-required="true"] .home-actions { display: none; }
 
 #generate-all {
     min-height: 28px;

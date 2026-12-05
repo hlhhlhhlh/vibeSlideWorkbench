@@ -17,8 +17,8 @@ final class ProjectHistory {
             WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
             """;
     private static final String VERSION_DETAILS = """
-            SELECT v.*, COALESCE(u.username,'本机使用者') AS author
-            FROM deck_versions v LEFT JOIN users u ON u.id=v.created_by
+            SELECT v.*, COALESCE(u.name,'本机使用者') AS author
+            FROM deck_versions v LEFT JOIN project_history_authors u ON u.id=v.created_by
             """;
     private static final List<String> PAGE_FIELDS =
             List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id");
@@ -26,59 +26,63 @@ final class ProjectHistory {
 
     private final Studio studio;
     private final Database db;
-    private final Accounts accounts;
+    private final Collaboration collaboration;
     private final TrashCleanup cleanup;
     private final ProjectActivity activity;
 
-    private record Project(String title, String style, Accounts.Access access) {}
+    private record Project(String title, String style, Collaboration.Access access) {}
     private record Target(Long versionId, String name, String title, String style, List<Map<String, Object>> pages) {}
     private record PageChange(long slideId, String kind, String title, Integer before, Integer after, List<String> fields) {}
     private record Comparison(String target, boolean titleChanged, boolean styleChanged, List<PageChange> changes) {}
 
-    ProjectHistory(Studio studio, Accounts accounts, TrashCleanup cleanup, ProjectActivity activity) {
+    ProjectHistory(Studio studio, Collaboration collaboration, TrashCleanup cleanup, ProjectActivity activity) {
         this.studio = studio;
         db = studio.db;
-        this.accounts = accounts;
+        this.collaboration = collaboration;
         this.cleanup = cleanup;
         this.activity = activity;
     }
 
-    List<Map<String, Object>> list(Accounts.User user, long deck) throws Exception {
+    List<Map<String, Object>> list(Collaboration.Client user, long deck) throws Exception {
         return db.transaction(() -> {
-            requireProject(user, deck, Accounts.Access.VIEWER);
+            requireProject(user, deck, Collaboration.Access.VIEWER);
             return db.rows("""
-                    SELECT v.id,v.name,v.created_at,COALESCE(u.username,'本机使用者') AS author,
+                    SELECT v.id,v.name,v.created_at,COALESCE(u.name,'本机使用者') AS author,
                         (SELECT COUNT(*) FROM deck_version_slides s WHERE s.version_id=v.id) AS page_count
-                    FROM deck_versions v LEFT JOIN users u ON u.id=v.created_by
+                    FROM deck_versions v LEFT JOIN project_history_authors u ON u.id=v.created_by
                     WHERE v.deck_id=? ORDER BY v.id DESC
                     """, deck);
         });
     }
 
-    long save(Accounts.User user, long deck, String name) throws Exception {
+    long save(Collaboration.Client user, long deck, String name) throws Exception {
         return db.transaction(() -> {
-            var project = requireProject(user, deck, Accounts.Access.EDITOR);
+            var project = requireProject(user, deck, Collaboration.Access.EDITOR);
+            Long author = activity.authorId(user);
             long version = db.insert("""
                     INSERT INTO deck_versions(deck_id,name,deck_title,deck_style,created_by) VALUES(?,?,?,?,?)
-                    """, deck, name, project.title(), project.style(), Accounts.id(user));
+                    """, deck, name, project.title(), project.style(), author);
             db.execute("""
                     INSERT INTO deck_version_slides(version_id,source_slide_id,position,title,page_type,
                         required_text,content,local_style,asset_id)
                     SELECT ?,p.source_slide_id,p.position,p.title,p.page_type,p.required_text,p.content,p.local_style,p.asset_id FROM (
                     """ + LIVE_PAGES + ") p", version, deck);
-            activity.recordVersionSaved(user, deck, version, name);
+            activity.recordVersionSaved(author, deck, version, name);
             return version;
         });
     }
 
-    Map<String, Object> detail(Accounts.User user, long deck, long id, Long compareWith) throws Exception {
+    Map<String, Object> detail(Collaboration.Client user, long deck, long id, Long compareWith) throws Exception {
         return db.transaction(() -> {
-            var project = requireProject(user, deck, Accounts.Access.VIEWER);
+            var project = requireProject(user, deck, Collaboration.Access.VIEWER);
             var saved = version(deck, id);
             var pages = snapshotPages(id);
-            var target = compareWith == null
-                    ? new Target(null, "当前稿", project.title(), project.style(), db.rows(LIVE_PAGES, deck))
-                    : comparisonTarget(deck, compareWith);
+            Target target;
+            if (compareWith == null) {
+                target = new Target(null, "当前稿", project.title(), project.style(), db.rows(LIVE_PAGES, deck));
+            } else {
+                target = comparisonTarget(deck, compareWith);
+            }
             return Map.of("version", saved, "pages", pages, "target", target,
                     "access", project.access().nameForApi(), "comparison", compare(saved, pages, target));
         });
@@ -90,9 +94,9 @@ final class ProjectHistory {
                 (String) other.get("deck_style"), snapshotPages(id));
     }
 
-    Map<String, Object> image(Accounts.User user, long deck, long version, long page) throws Exception {
+    Map<String, Object> image(Collaboration.Client user, long deck, long version, long page) throws Exception {
         return db.transaction(() -> {
-            requireProject(user, deck, Accounts.Access.VIEWER);
+            requireProject(user, deck, Collaboration.Access.VIEWER);
             return db.one("""
                     SELECT a.storage_key,a.mime_type FROM deck_version_slides p
                     JOIN deck_versions v ON v.id=p.version_id JOIN assets a ON a.id=p.asset_id
@@ -101,11 +105,11 @@ final class ProjectHistory {
         });
     }
 
-    long copy(Accounts.User user, long deck, long id, String title) throws Exception {
+    long copy(Collaboration.Client user, long deck, long id, String title) throws Exception {
         return db.transaction(() -> {
-            requireProject(user, deck, Accounts.Access.EDITOR);
+            requireProject(user, deck, Collaboration.Access.EDITOR);
             var saved = version(deck, id);
-            long copy = studio.createDeck(title, (String) saved.get("deck_style"), Accounts.id(user));
+            long copy = studio.createDeck(title, (String) saved.get("deck_style"), user.newProjectOwner());
             for (var page : snapshotPages(id)) {
                 copyPage(copy, page);
             }
@@ -113,9 +117,9 @@ final class ProjectHistory {
         });
     }
 
-    boolean restorePage(Accounts.User user, long deck, long versionId, long slide, long expected) throws Exception {
+    boolean restorePage(Collaboration.Client user, long deck, long versionId, long slide, long expected) throws Exception {
         return db.transaction(() -> {
-            requireProject(user, deck, Accounts.Access.EDITOR);
+            requireProject(user, deck, Collaboration.Access.EDITOR);
             var saved = version(deck, versionId);
             var source = db.one("SELECT * FROM deck_version_slides WHERE version_id=? AND source_slide_id=?",
                     versionId, slide);
@@ -123,7 +127,10 @@ final class ProjectHistory {
             boolean textChanged = restorePageText(slide, current, source);
             boolean imageChanged = !Objects.equals(current.get("asset_id"), source.get("asset_id"));
             if (imageChanged) {
-                Long node = source.get("asset_id") instanceof Number asset ? restoredNode(slide, asset.longValue()) : null;
+                Long node = null;
+                if (source.get("asset_id") instanceof Number asset) {
+                    node = restoredNode(slide, asset.longValue());
+                }
                 studio.select(slide, node);
             }
             if (textChanged || imageChanged) {
@@ -149,12 +156,18 @@ final class ProjectHistory {
             throws SQLException {
         boolean requirementsChanged = REQUIREMENT_FIELDS.stream()
                 .anyMatch(field -> !Objects.equals(current.get(field), source.get(field)));
-        if (!requirementsChanged && Objects.equals(current.get("title"), source.get("title"))) return false;
+        if (!requirementsChanged && Objects.equals(current.get("title"), source.get("title"))) {
+            return false;
+        }
+        int revisionIncrement = 0;
+        if (requirementsChanged) {
+            revisionIncrement = 1;
+        }
         db.execute("""
                 UPDATE slides SET title=?,page_type=?,required_text=?,content=?,local_style=?,
                     requirements_revision=requirements_revision+? WHERE id=?
                 """, source.get("title"), source.get("page_type"), source.get("required_text"), source.get("content"),
-                source.get("local_style"), requirementsChanged ? 1 : 0, slide);
+                source.get("local_style"), revisionIncrement, slide);
         return true;
     }
 
@@ -164,12 +177,15 @@ final class ProjectHistory {
                 SELECT id FROM image_nodes WHERE slide_id=? AND asset_id=?
                     AND deleted_at IS NULL AND cleared_at IS NULL ORDER BY id DESC LIMIT 1
                 """, slide, asset);
-        return candidates.isEmpty() ? studio.addRestoredImage(slide, asset) : number(candidates.getFirst(), "id");
+        if (candidates.isEmpty()) {
+            return studio.addRestoredImage(slide, asset);
+        }
+        return number(candidates.getFirst(), "id");
     }
 
-    void delete(Accounts.User user, long deck, long id) throws Exception {
+    void delete(Collaboration.Client user, long deck, long id) throws Exception {
         db.transaction(() -> {
-            requireProject(user, deck, Accounts.Access.OWNER);
+            requireProject(user, deck, Collaboration.Access.OWNER);
             if (db.execute("DELETE FROM deck_versions WHERE deck_id=? AND id=?", deck, id) == 0) {
                 throw new Problem(404, "找不到这个项目版本。");
             }
@@ -178,9 +194,9 @@ final class ProjectHistory {
         });
     }
 
-    private Project requireProject(Accounts.User user, long deck, Accounts.Access minimum)
+    private Project requireProject(Collaboration.Client user, long deck, Collaboration.Access minimum)
             throws SQLException {
-        var access = accounts.projectAccess(user, deck);
+        var access = collaboration.projectAccess(user, deck);
         access.require(minimum);
         var project = db.one("SELECT title,style FROM decks WHERE id=? AND deleted_at IS NULL", deck);
         return new Project((String) project.get("title"), (String) project.get("style"), access);

@@ -13,7 +13,7 @@ final class Trash {
     private static final String EDITABLE_DECKS = """
             WITH editable_decks AS (
                 SELECT d.* FROM decks d WHERE d.purged_at IS NULL AND (
-                    (? IS NULL AND NOT EXISTS (SELECT 1 FROM users)) OR d.owner_id=? OR
+                    (? AND d.owner_id IS NULL) OR d.owner_id=? OR
                     (d.deleted_at IS NULL AND EXISTS (SELECT 1 FROM deck_members m
                         WHERE m.deck_id=d.id AND m.user_id=? AND m.permission='editor'))
                 )
@@ -22,7 +22,7 @@ final class Trash {
 
     private final Studio studio;
     private final Database db;
-    private final Accounts accounts;
+    private final Collaboration collaboration;
     private final TrashCleanup cleanup;
     private final ProjectActivity activity;
 
@@ -30,17 +30,17 @@ final class Trash {
 
     private record PreviewScope(String title, String pageFilter) {}
 
-    Trash(Studio studio, Accounts accounts, TrashCleanup cleanup, ProjectActivity activity) {
+    Trash(Studio studio, Collaboration collaboration, TrashCleanup cleanup, ProjectActivity activity) {
         this.studio = studio;
         db = studio.db;
-        this.accounts = accounts;
+        this.collaboration = collaboration;
         this.cleanup = cleanup;
         this.activity = activity;
     }
 
-    Map<String, Object> list(Accounts.User user) throws Exception {
+    Map<String, Object> list(Collaboration.Client user) throws Exception {
         return db.transaction(() -> {
-            Long userId = Accounts.id(user);
+            Long userId = user.accountId();
             var entries = db.rows(EDITABLE_DECKS + """
                     SELECT 'deck' AS kind, d.id, d.id AS deck_id, d.title, NULL AS project_title,
                         NULL AS slide_title, d.deleted_at, unixepoch(d.purge_after) AS expires_at,
@@ -63,23 +63,23 @@ final class Trash {
                     WHERE d.deleted_at IS NULL AND s.deleted_at IS NULL
                         AND n.deleted_at IS NOT NULL AND n.cleared_at IS NULL
                     ORDER BY deleted_at DESC, id DESC
-                    """, userId, userId, userId);
+                    """, user.local(), userId, userId);
             return Map.of("retention_days", RETENTION_DAYS, "items", entries);
         });
     }
 
-    List<Map<String, Object>> destinations(Accounts.User user) throws SQLException {
-        Long userId = Accounts.id(user);
+    List<Map<String, Object>> destinations(Collaboration.Client user) throws SQLException {
+        Long userId = user.accountId();
         return db.rows(EDITABLE_DECKS + """
                 SELECT d.id AS deck_id,d.title AS project_title,s.id,
                     COALESCE(NULLIF(s.title,''),'第 '||s.position||' 页') AS title
                 FROM editable_decks d JOIN slides s ON s.deck_id=d.id
                 WHERE d.deleted_at IS NULL AND s.deleted_at IS NULL
                 ORDER BY d.title,d.id,s.position
-                """, userId, userId, userId);
+                """, user.local(), userId, userId);
     }
 
-    Map<String, Object> contents(Accounts.User user, String kind, long id) throws Exception {
+    Map<String, Object> contents(Collaboration.Client user, String kind, long id) throws Exception {
         return db.transaction(() -> {
             var scope = previewScope(user, kind, id);
             var pages = db.rows("""
@@ -103,7 +103,7 @@ final class Trash {
         });
     }
 
-    Map<String, Object> contentAsset(Accounts.User user, String kind, long id, long node) throws Exception {
+    Map<String, Object> contentAsset(Collaboration.Client user, String kind, long id, long node) throws Exception {
         return db.transaction(() -> {
             var scope = previewScope(user, kind, id);
             return db.one("""
@@ -115,23 +115,23 @@ final class Trash {
         });
     }
 
-    private PreviewScope previewScope(Accounts.User user, String kind, long id) throws SQLException {
+    private PreviewScope previewScope(Collaboration.Client user, String kind, long id) throws SQLException {
         if (kind.equals("deck")) {
             var deck = db.one("SELECT title FROM decks WHERE id=? AND deleted_at IS NOT NULL AND purged_at IS NULL", id);
-            accounts.projectAccess(user, id).require(Accounts.Access.OWNER);
+            collaboration.projectAccess(user, id).require(Collaboration.Access.OWNER);
             return new PreviewScope((String) deck.get("title"), "s.deck_id=? AND s.deleted_at IS NULL");
         }
         if (kind.equals("slide")) {
             var page = trashedSlide(id);
-            accounts.projectAccess(user, number(page, "deck_id")).require(Accounts.Access.EDITOR);
+            collaboration.projectAccess(user, number(page, "deck_id")).require(Collaboration.Access.EDITOR);
             return new PreviewScope((String) page.get("title"), "s.id=?");
         }
         throw new Problem(400, "未知的回收站类型。");
     }
 
-    void deleteDeck(Accounts.User user, long deck) throws Exception {
+    void deleteDeck(Collaboration.Client user, long deck) throws Exception {
         db.transaction(() -> {
-            accounts.projectAccess(user, deck).require(Accounts.Access.OWNER);
+            collaboration.projectAccess(user, deck).require(Collaboration.Access.OWNER);
             if (db.execute("""
                     UPDATE decks SET deleted_at=CURRENT_TIMESTAMP, purge_after=datetime('now', ?)
                     WHERE id=? AND deleted_at IS NULL
@@ -142,10 +142,10 @@ final class Trash {
         });
     }
 
-    void deleteSlide(Accounts.User user, long slide) throws Exception {
+    void deleteSlide(Collaboration.Client user, long slide) throws Exception {
         db.transaction(() -> {
             var page = studio.activeSlide(slide);
-            accounts.projectAccess(user, number(page, "deck_id")).require(Accounts.Access.EDITOR);
+            collaboration.projectAccess(user, number(page, "deck_id")).require(Collaboration.Access.EDITOR);
             activity.recordPage(user, slide, ProjectActivity.Action.PAGE_DELETED);
             db.execute("""
                     UPDATE slides SET deleted_at=CURRENT_TIMESTAMP, purge_after=datetime('now', ?) WHERE id=?
@@ -154,14 +154,14 @@ final class Trash {
         });
     }
 
-    void deleteCandidate(Accounts.User user, long node) throws Exception {
+    void deleteCandidate(Collaboration.Client user, long node) throws Exception {
         db.transaction(() -> {
             var candidate = db.one("""
                     SELECT n.slide_id, n.deleted_at FROM image_nodes n
                     WHERE n.id=? AND n.cleared_at IS NULL
                     """, node);
             var page = studio.activeSlide(number(candidate, "slide_id"));
-            accounts.projectAccess(user, number(page, "deck_id")).require(Accounts.Access.EDITOR);
+            collaboration.projectAccess(user, number(page, "deck_id")).require(Collaboration.Access.EDITOR);
             if (candidate.get("deleted_at") == null) {
                 if (page.get("selected_node_id") instanceof Number selected && selected.longValue() == node) {
                     throw new Problem(409, "请先取消采用或换图。");
@@ -174,9 +174,9 @@ final class Trash {
         });
     }
 
-    int discardCandidates(Accounts.User user, long deck) throws Exception {
+    int discardCandidates(Collaboration.Client user, long deck) throws Exception {
         return db.transaction(() -> {
-            accounts.projectAccess(user, deck).require(Accounts.Access.EDITOR);
+            collaboration.projectAccess(user, deck).require(Collaboration.Access.EDITOR);
             db.one("SELECT id FROM decks WHERE id=? AND deleted_at IS NULL", deck);
             return db.execute("""
                     UPDATE image_nodes AS n SET deleted_at=CURRENT_TIMESTAMP, purge_after=datetime('now', ?)
@@ -187,11 +187,11 @@ final class Trash {
         });
     }
 
-    void restore(Accounts.User user, String kind, long id) throws Exception {
+    void restore(Collaboration.Client user, String kind, long id) throws Exception {
         restoreBatch(user, List.of(new Item(kind, id)));
     }
 
-    int restoreBatch(Accounts.User user, List<Item> items) throws Exception {
+    int restoreBatch(Collaboration.Client user, List<Item> items) throws Exception {
         return db.transaction(() -> {
             for (var item : items) {
                 switch (item.kind()) {
@@ -205,7 +205,7 @@ final class Trash {
         });
     }
 
-    int deleteBatch(Accounts.User user, List<Item> items) throws Exception {
+    int deleteBatch(Collaboration.Client user, List<Item> items) throws Exception {
         return db.transaction(() -> {
             for (var item : items) {
                 if (item.kind().equals("candidate")) {
@@ -220,11 +220,11 @@ final class Trash {
         });
     }
 
-    long restoreImageTo(Accounts.User user, Item root, long node, long targetSlide) throws Exception {
+    long restoreImageTo(Collaboration.Client user, Item root, long node, long targetSlide) throws Exception {
         return db.transaction(() -> {
             var source = candidateInScope(user, root, node);
             var target = studio.activeSlide(targetSlide);
-            accounts.projectAccess(user, number(target, "deck_id")).require(Accounts.Access.EDITOR);
+            collaboration.projectAccess(user, number(target, "deck_id")).require(Collaboration.Access.EDITOR);
             if (number(source, "slide_id") == targetSlide) {
                 restoreCandidate(node);
                 return node;
@@ -235,7 +235,7 @@ final class Trash {
         });
     }
 
-    void deleteImageInScope(Accounts.User user, Item root, long node) throws Exception {
+    void deleteImageInScope(Collaboration.Client user, Item root, long node) throws Exception {
         db.transaction(() -> {
             candidateInScope(user, root, node);
             cleanup.clearCandidate(node);
@@ -244,7 +244,7 @@ final class Trash {
         });
     }
 
-    private Map<String, Object> candidateInScope(Accounts.User user, Item root, long node) throws Exception {
+    private Map<String, Object> candidateInScope(Collaboration.Client user, Item root, long node) throws Exception {
         if (root.kind().equals("candidate")) {
             if (root.id() != node) {
                 throw new Problem(404, "回收站中找不到此候选图。");
@@ -258,8 +258,8 @@ final class Trash {
         return asset;
     }
 
-    private void restoreDeck(Accounts.User user, long deck) throws SQLException {
-        accounts.projectAccess(user, deck).require(Accounts.Access.OWNER);
+    private void restoreDeck(Collaboration.Client user, long deck) throws SQLException {
+        collaboration.projectAccess(user, deck).require(Collaboration.Access.OWNER);
         if (db.execute("""
                 UPDATE decks SET deleted_at=NULL, purge_after=NULL
                 WHERE id=? AND deleted_at IS NOT NULL AND purged_at IS NULL
@@ -268,10 +268,10 @@ final class Trash {
         }
     }
 
-    private void restoreSlide(Accounts.User user, long slide) throws SQLException {
+    private void restoreSlide(Collaboration.Client user, long slide) throws SQLException {
         var page = trashedSlide(slide);
         long deck = number(page, "deck_id");
-        accounts.projectAccess(user, deck).require(Accounts.Access.EDITOR);
+        collaboration.projectAccess(user, deck).require(Collaboration.Access.EDITOR);
         db.execute("""
                 UPDATE slides SET deleted_at=NULL, purge_after=NULL, position=(
                     SELECT COALESCE(MAX(position),0)+1 FROM slides WHERE deck_id=? AND deleted_at IS NULL)
@@ -288,7 +288,7 @@ final class Trash {
                 """, slide);
     }
 
-    private void restoreCandidate(Accounts.User user, long node) throws Exception {
+    private void restoreCandidate(Collaboration.Client user, long node) throws Exception {
         candidateAsset(user, node);
         restoreCandidate(node);
     }
@@ -297,7 +297,7 @@ final class Trash {
         db.execute("UPDATE image_nodes SET deleted_at=NULL, purge_after=NULL WHERE id=?", node);
     }
 
-    Map<String, Object> candidateAsset(Accounts.User user, long node) throws Exception {
+    Map<String, Object> candidateAsset(Collaboration.Client user, long node) throws Exception {
         return db.transaction(() -> {
             var candidate = db.one("""
                     SELECT a.storage_key, a.mime_type, n.asset_id, n.slide_id, s.deck_id FROM image_nodes n
@@ -306,7 +306,7 @@ final class Trash {
                     WHERE n.id=? AND n.deleted_at IS NOT NULL AND n.cleared_at IS NULL AND a.purged_at IS NULL
                         AND s.deleted_at IS NULL AND d.deleted_at IS NULL
                     """, node);
-            accounts.projectAccess(user, number(candidate, "deck_id")).require(Accounts.Access.EDITOR);
+            collaboration.projectAccess(user, number(candidate, "deck_id")).require(Collaboration.Access.EDITOR);
             return candidate;
         });
     }

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="SlideBranch 把逐页文稿变成演示稿。比较图片版本，选定页面，再导出 PPTX 或 PDF。">
+    <title>SlideBranch · 演示稿工作台</title>
+    <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+    <header class="masthead frame">
+        <a class="brand" href="/" aria-label="SlideBranch 首页">
+            <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            SlideBranch
+        </a>
+        <nav aria-label="项目导航">
+            <a href="#workflow">制作流程</a>
+            <a href="/gallery">云端图库</a>
+            <a class="nav-download" href="#download">下载</a>
+        </nav>
+    </header>
+    <main>
+        <section class="hero frame" aria-labelledby="hero-title">
+            <div class="hero-copy">
+                <p class="eyebrow">SlideBranch 演示稿工作台</p>
+                <h1 id="hero-title">写下想法，<br>做成<span>演示稿。</span></h1>
+                <p class="hero-description">一页一张整图。生成多个画面方案，留下最合适的一张，再导出整套演示稿。</p>
+                <div class="hero-actions">
+                    <a class="button primary" href="/downloads/SlideBranch-Electron-Windows-x64.zip" download>下载 Windows 版</a>
+                    <a class="button quiet" href="#workflow">查看制作流程</a>
+                </div>
+                <p class="platform">Windows x64 便携版 · 解压即用</p>
+            </div>
+            <figure class="product" aria-label="SlideBranch 工作台界面示意">
+                <div class="product-bar"><span class="workspace-mark" aria-hidden="true">S</span><span>SlideBranch</span><span class="product-bar-label">示例演示稿</span></div>
+                <div class="product-grid" aria-hidden="true">
+                    <div class="page-list">
+                        <div class="thumbnail selected"></div>
+                        <div class="thumbnail alternate"></div>
+                        <div class="thumbnail third"></div>
+                    </div>
+                    <div class="slide-region">
+                        <div class="sample-slide">
+                            <span class="slide-horizon"></span>
+                            <p>工作室作品集</p>
+                            <strong>让想法<br>有画面</strong>
+                        </div>
+                    </div>
+                    <div class="candidate-list">
+                        <span>候选图</span>
+                        <div class="thumbnail selected"></div>
+                        <div class="thumbnail alternate"></div>
+                        <span>已采用</span>
+                    </div>
+                </div>
+                <figcaption>同一页可以保留多个画面方案</figcaption>
+            </figure>
+        </section>
+        <section class="workflow frame" id="workflow" aria-labelledby="workflow-title">
+            <h2 id="workflow-title">从文稿到演示</h2>
+            <div class="steps">
+                <article>
+                    <h3>整理逐页内容</h3>
+                    <p>新建项目或导入 JSON 文稿，给每页写下内容、必含文字和风格。</p>
+                </article>
+                <article>
+                    <h3>比较画面方案</h3>
+                    <p>生成新图、上传图片，或在某个版本上继续修改。选定一张作为本页画面。</p>
+                </article>
+                <article>
+                    <h3>导出演示稿</h3>
+                    <p>按现有页序将采用的图片导出为 PPTX 或 PDF。项目可留在本机继续编辑。</p>
+                </article>
+            </div>
+        </section>
+        <section class="download frame" id="download" aria-labelledby="download-title">
+            <div>
+                <h2 id="download-title">下载 SlideBranch</h2>
+                <p>解压 ZIP，打开 <code>SlideBranch.exe</code>。单机编辑可以直接开始，云端图库用邮箱验证码登录。</p>
+            </div>
+            <a class="button primary" href="/downloads/SlideBranch-Electron-Windows-x64.zip" download>下载 Windows x64 ZIP</a>
+        </section>
+    </main>
+    <footer class="frame"><span>SlideBranch</span><a href="/gallery">云端图库</a></footer>
+</body>
+</html>

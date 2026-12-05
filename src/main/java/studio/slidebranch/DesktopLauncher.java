@@ -12,6 +12,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import studio.slidebranch.shared.Environment;
 
 public final class DesktopLauncher {
     private DesktopLauncher() {}
@@ -19,11 +20,11 @@ public final class DesktopLauncher {
     public static void main(String[] args) {
         try {
             Path defaultData = Path.of(System.getenv("LOCALAPPDATA"), "SlideBranch", "data");
-            Path data = Path.of(Images.environment("SLIDEBRANCH_DATA", defaultData.toString()));
-            int port = Integer.parseInt(Images.environment("SLIDEBRANCH_PORT", "0"));
+            Path data = Path.of(Environment.get("SLIDEBRANCH_DATA", defaultData.toString()));
+            int port = Integer.parseInt(Environment.get("SLIDEBRANCH_PORT", "0"));
             var binding = NetworkBinding.fromEnvironment();
             int boundPort = Main.start(Files.createDirectories(data.toAbsolutePath()), port, binding);
-            URI address = binding.url(boundPort);
+            URI address = NetworkBinding.loopback().url(boundPort);
             SwingUtilities.invokeLater(() -> showWindow(address));
         } catch (Exception failure) {
             JOptionPane.showMessageDialog(null, failure.getMessage(), "SlideBranch 启动失败", JOptionPane.ERROR_MESSAGE);

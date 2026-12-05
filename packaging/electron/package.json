@@ -1,0 +1,6 @@
+{
+    "name": "slidebranch",
+    "productName": "SlideBranch Electron",
+    "private": true,
+    "main": "main.cjs"
+}

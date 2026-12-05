@@ -1,10 +1,14 @@
 package studio.slidebranch;
 
-final class Problem extends RuntimeException {
-    final int status;
+public final class Problem extends RuntimeException {
+    private final int status;
 
-    Problem(int status, String message) {
+    public Problem(int status, String message) {
         super(message);
         this.status = status;
+    }
+
+    public int status() {
+        return status;
     }
 }
