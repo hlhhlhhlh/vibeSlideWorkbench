@@ -1131,6 +1131,32 @@ dialog::backdrop {
     color: var(--success);
 }
 
+#statistics-dialog { width: min(920px, calc(100% - 32px)); }
+#statistics-dialog h3 { margin: 20px 0 8px; font-size: 15px; }
+#statistics-status { margin: 10px 0; }
+.statistics-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 8px;
+    margin: 12px 0 8px;
+}
+.statistics-cards > div {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-2);
+}
+.statistics-cards dt { color: var(--muted); font-size: 12px; }
+.statistics-cards dd { margin: 2px 0 0; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.statistics-pages { display: flex; flex-wrap: wrap; gap: 8px 20px; list-style: none; padding: 0; }
+.statistics-table { overflow-x: auto; }
+.statistics-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.statistics-table :is(th, td) { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); }
+.statistics-table th { background: var(--surface-2); white-space: nowrap; }
+.statistics-bar { display: flex; align-items: center; gap: 8px; }
+.statistics-bar meter { width: clamp(40px, 10vw, 120px); }
+.statistics-bar meter::-webkit-meter-optimum-value { background: var(--accent); }
+
 #history-dialog {
     width: min(660px, calc(100% - 32px));
 }
@@ -2105,19 +2131,23 @@ button.small svg.i {
 .home-action-main:hover:not(:disabled) {
     background: transparent;
 }
-.home-action-link {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    padding: 0 14px;
+.home-action-templates {
+    display: grid;
     border-left: 1px solid var(--line);
     border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    overflow: hidden;
+}
+.home-action-link {
+    display: grid;
+    place-items: center;
+    padding: 4px 12px;
     font-size: 12px;
+    white-space: nowrap;
     color: var(--muted);
     text-decoration: none;
 }
+.home-action-link + .home-action-link { border-top: 1px solid var(--line); }
+.home-action-link:focus-visible { outline-offset: -2px; }
 .home-action-link:hover {
     color: var(--accent);
     background: var(--accent-soft);

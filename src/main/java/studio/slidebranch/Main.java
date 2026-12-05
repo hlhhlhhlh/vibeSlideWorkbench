@@ -54,6 +54,7 @@ public final class Main {
     private final ProjectHistory history;
     private final ProjectTimeline timeline;
     private final ProjectPages pages;
+    private final ProjectStatistics statistics;
     private final Executor requests;
     private URI shareAddress;
     private HttpServer sharingServer;
@@ -63,6 +64,7 @@ public final class Main {
         this.requests = requests;
         invitations = new Invitations(studio.db);
         collaboration = new Collaboration(studio.db, invitations);
+        statistics = new ProjectStatistics(studio.db, collaboration);
         cloud = new CloudWorkbench(collaboration);
         trashCleanup = new TrashCleanup(studio);
         var activity = new ProjectActivity(studio.db);
@@ -569,6 +571,15 @@ public final class Main {
 
     private boolean collectionRoute(HttpExchange exchange, String method, String path, Collaboration.Client user)
             throws Exception {
+        if (method.equals("GET") && path.equals("/api/decks/import-template-xlsx")) {
+            attachment(exchange, ProjectWorkbook.MIME_TYPE, "slidebranch-template.xlsx", ProjectWorkbook.template());
+            return true;
+        }
+        if (method.equals("POST") && path.equals("/api/decks/import-xlsx")) {
+            var input = ProjectWorkbook.read(read(exchange, ProjectWorkbook.MAX_BYTES));
+            created(exchange, new ProjectActions(studio).importDeck(input, user.newProjectOwner()));
+            return true;
+        }
         if (method.equals("POST") && path.equals("/api/decks/import")) {
             var input = JsonParser.parseString(new String(read(exchange, 8 * 1024 * 1024), StandardCharsets.UTF_8));
             if (!input.isJsonObject()) {
@@ -716,6 +727,18 @@ public final class Main {
             }
             return;
         }
+        if (method.equals("GET") && (action.equals("statistics") || action.equals("statistics-docx"))) {
+            var values = queryParameters(exchange);
+            var range = ProjectStatistics.Range.parse(queryValue(values, "from", ""), queryValue(values, "until", ""));
+            var report = statistics.load(user, id, range);
+            if (action.equals("statistics-docx")) {
+                attachment(exchange, ProjectStatistics.WORD_MIME_TYPE, "project-" + id + "-statistics.docx",
+                        ProjectStatistics.word(report));
+            } else {
+                json(exchange, 200, report);
+            }
+            return;
+        }
         if (action.equals("timeline") && method.equals("GET")) {
             var values = queryParameters(exchange);
             var filter = ProjectTimeline.Filter.parse(queryValue(values, "editor", ""), queryValue(values, "from", ""),
@@ -786,6 +809,8 @@ public final class Main {
                 json(exchange, 200, deck);
             }
             case "costs" -> json(exchange, 200, studio.costs(id));
+            case "workbook" -> attachment(exchange, ProjectWorkbook.MIME_TYPE, "project-" + id + ".xlsx",
+                    ProjectWorkbook.export(studio.db, id));
             default -> throw new Problem(404, "地址不存在。");
         }
     }
@@ -1061,6 +1086,11 @@ public final class Main {
         exchange.getResponseBody().write(data);
     }
 
+    private static void attachment(HttpExchange exchange, String type, String name, byte[] data) throws IOException {
+        exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=" + name);
+        bytes(exchange, 200, type, data);
+    }
+
     private static void file(HttpExchange exchange, Path path, String type) throws IOException {
         if (!Files.isRegularFile(path)) {
             throw new Problem(404, "文件不存在。");
@@ -1078,7 +1108,7 @@ public final class Main {
             case "/app.css", "/cloud.css" -> "text/css";
             case "/app.js", "/theme.js", "/collaboration.js", "/trash.js", "/trash-preview.js",
                     "/trash-candidate.js", "/cloud.js", "/history.js", "/history-compare.js",
-                    "/history-diff.js" -> "text/javascript";
+                    "/history-diff.js", "/statistics.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

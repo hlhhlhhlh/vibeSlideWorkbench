@@ -17,6 +17,7 @@
     <script src="/cloud.js" defer></script>
     <script src="/collaboration.js" defer></script>
     <script src="/history.js" defer></script>
+    <script src="/statistics.js" defer></script>
     <script src="/history-diff.js" defer></script>
     <script src="/history-compare.js" defer></script>
 </head>
@@ -46,7 +47,7 @@
         <button id="members-button" type="button" class="ghost deck-only" hidden>邀请协作</button>
         <button id="history-button" type="button" class="ghost deck-only" disabled aria-label="版本管理" title="版本管理"><span data-icon="restore"></span><span class="label">版本管理</span></button>
         <button id="history-save" type="button" class="primary deck-only" disabled aria-label="保存版本" title="保存版本"><span data-icon="check"></span><span class="label">保存版本</span></button>
-        <button id="exports-button" class="primary deck-only" disabled><span data-icon="download"></span><span class="label">导出</span></button>
+        <button id="exports-button" class="primary deck-only" disabled aria-label="导出" title="导出"><span data-icon="download"></span><span class="label">导出</span></button>
     </header>
     <main id="home" class="home" hidden>
         <div class="home-inner">
@@ -62,11 +63,14 @@
                 <div class="home-action home-action-split">
                     <button id="import-deck" type="button" class="home-action-main">
                         <span class="home-action-icon" data-icon="upload"></span>
-                        <span class="home-action-text"><strong>导入文稿</strong><small>上传 JSON，自动填好每页文字</small></span>
+                        <span class="home-action-text"><strong>导入文稿</strong><small>从 Excel 或 JSON 导入页面文字</small></span>
                     </button>
-                    <a class="home-action-link" href="/import-example.json" download title="下载 JSON 文稿模板"><span data-icon="download"></span>模板</a>
+                    <div class="home-action-templates">
+                        <a class="home-action-link" href="/api/decks/import-template-xlsx" download>Excel 模板</a>
+                        <a class="home-action-link" href="/import-example.json" download>JSON 模板</a>
+                    </div>
                 </div>
-                <input id="import-file" type="file" accept=".json,application/json" hidden>
+                <input id="import-file" type="file" accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
                 <button id="home-settings" type="button" class="home-action">
                     <span class="home-action-icon" data-icon="settings"></span>
                     <span class="home-action-text"><strong>设置</strong><small>密钥、绘图模型和图片尺寸</small></span>
@@ -318,6 +322,28 @@
             </div>
         </form>
     </dialog>
+    <dialog id="statistics-dialog" aria-labelledby="statistics-heading">
+        <div class="dialog-header">
+            <h2 id="statistics-heading">项目统计</h2>
+            <button type="button" class="icon" data-close="statistics-dialog" aria-label="关闭项目统计"><span data-icon="close"></span></button>
+        </div>
+        <form id="statistics-filter" class="history-filters">
+            <div class="field">
+                <label for="statistics-from">开始日期（UTC）</label>
+                <input id="statistics-from" type="date" required>
+            </div>
+            <div class="field">
+                <label for="statistics-until">结束日期（UTC）</label>
+                <input id="statistics-until" type="date" required>
+            </div>
+            <div class="history-filter-actions">
+                <button type="submit" class="primary">筛选</button>
+                <a id="statistics-download" class="ghost-link" hidden>下载 Word 报表</a>
+            </div>
+        </form>
+        <p id="statistics-status" class="muted" role="status"></p>
+        <div id="statistics-results"></div>
+    </dialog>
     <dialog id="history-dialog" aria-labelledby="history-heading">
         <div class="dialog-header">
             <h2 id="history-heading">版本管理</h2>
@@ -372,6 +398,8 @@
             <button id="export-pptx" class="export-option"><span data-icon="slides"></span><strong>PPTX</strong><small>可在 PowerPoint 中编辑页序</small></button>
             <button id="export-pdf" class="export-option"><span data-icon="file"></span><strong>PDF</strong><small>适合分享和打印</small></button>
         </div>
+        <a id="export-workbook" class="ghost-link" download><span data-icon="download"></span>下载 Excel 文稿（页面文字）</a>
+        <button id="statistics-button" class="ghost" type="button" aria-haspopup="dialog"><span data-icon="file"></span>项目统计</button>
         <h3 class="subheading">导出记录</h3>
         <div id="export-list"></div>
         <h3 class="subheading">候选图</h3>
