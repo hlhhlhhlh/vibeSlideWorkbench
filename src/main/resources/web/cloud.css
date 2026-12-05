@@ -2,6 +2,10 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
     display: none;
 }
 
+#cloud-account-button[data-signed-in="true"] .label {
+    display: inline;
+}
+
 #cloud-dialog {
     width: min(860px, calc(100% - 32px));
 }

@@ -37,7 +37,7 @@ function renderCloudAccount() {
         accountMessage = "此工作台还未配置云端地址。请在 slidebranch-cloud.env 中设置地址后重启。";
         galleryMessage = "此工作台还未配置云端地址。";
     } else if (user) {
-        label = "云端账号";
+        label = "已登录";
         accountMessage = "已登录：" + user.email;
         galleryMessage = accountMessage;
     } else if (cloudLoginInProgress) {
@@ -51,6 +51,7 @@ function renderCloudAccount() {
         }
         galleryMessage = "访客可浏览图片。" + accountMessage;
     }
+    cloudAccountButton.dataset.signedIn = String(Boolean(user));
     cloudAccountButton.querySelector(".label").textContent = label;
     cloudAccountButton.setAttribute("aria-label", label);
     cloudAccountButton.title = label;
