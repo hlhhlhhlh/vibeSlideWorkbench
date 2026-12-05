@@ -122,6 +122,9 @@ final class ProjectWorkbook {
                         SELECT title,page_type,required_text,content,local_style
                         FROM slides WHERE deck_id=? AND deleted_at IS NULL ORDER BY position LIMIT ?
                         """, deck, MAX_PAGES + 1)));
+        if (records.pages().isEmpty()) {
+            throw new Problem(409, "请先添加页面，再导出 Excel 文稿。");
+        }
         if (records.pages().size() > MAX_PAGES) {
             throw new Problem(409, "Excel 文稿最多包含 " + MAX_PAGES + " 页。");
         }

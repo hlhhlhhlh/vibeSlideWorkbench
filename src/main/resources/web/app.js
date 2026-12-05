@@ -850,7 +850,9 @@ function renderEditor(editor, slide, viewed) {
         return;
     }
     bar.append(adopt);
-    bar.append(button("分享到云端", () => openCloudShare(viewed.id), "ghost cloud-share-button", false, "upload"));
+    if (state.data?.access === "owner") {
+        bar.append(button("分享到云端", () => openCloudShare(viewed.id), "ghost cloud-share-button", false, "upload"));
+    }
     if (!adopted) {
         bar.append(button("移入回收站", () => moveCandidateToTrash(viewed.id), "ghost", false, "trash"));
     }
@@ -1203,6 +1205,7 @@ $("name-form").onsubmit = (event) => {
     });
 };
 $("exports-button").onclick = () => {
+    $("export-workbook").hidden = !state.data?.slides.length;
     $("export-workbook").href = "/api/decks/" + state.deck + "/workbook";
     $("exports-dialog").showModal();
 };

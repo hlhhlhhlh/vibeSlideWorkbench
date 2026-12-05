@@ -267,8 +267,7 @@ public final class Main {
         switch (method + " " + path) {
             case "POST /api/cloud/login" -> json(exchange, 200, Map.of("url", cloud.beginLogin(exchange)));
             case "POST /api/cloud/logout" -> {
-                cloud.logout(exchange);
-                json(exchange, 200, Map.of("ok", true));
+                json(exchange, 200, Map.of("ok", true, "cloud_revoked", cloud.logout(exchange)));
             }
             case "GET /api/cloud/callback" -> {
                 var parameters = queryParameters(exchange);
@@ -277,6 +276,7 @@ public final class Main {
                 exchange.sendResponseHeaders(303, -1);
             }
             case "GET /api/cloud/connected" -> {
+                cloud.ensureSignedIn(exchange);
                 byte[] page = """
                         <!doctype html>
                         <html lang="zh-CN">
@@ -334,7 +334,7 @@ public final class Main {
             cloud.ensureSignedIn(exchange);
             var user = workspaceClient(exchange);
             long id = Long.parseLong(node.group(1));
-            authorizeProject(user, "nodes", id, method, "share");
+            authorizeProject(user, "nodes", id, method, "share").require(Collaboration.Access.OWNER);
             var data = body(exchange);
             String name = field(data, "name", 100);
             List<String> labels = List.of();
@@ -633,7 +633,7 @@ public final class Main {
             action = parts[4];
         }
         if (resource.equals("library")) {
-            libraryItemRoute(exchange, method, id, action);
+            libraryItemRoute(exchange, method, id, action, user);
             return;
         }
 
@@ -675,7 +675,11 @@ public final class Main {
         throw new Problem(404, "地址不存在。");
     }
 
-    private void libraryItemRoute(HttpExchange exchange, String method, long id, String action) throws Exception {
+    private void libraryItemRoute(HttpExchange exchange, String method, long id, String action,
+            Collaboration.Client user) throws Exception {
+        if (!user.local() && action.isEmpty() && (method.equals("PATCH") || method.equals("DELETE"))) {
+            throw new Problem(403, "请在项目主机上编辑或移除工作区素材。");
+        }
         if (method.equals("GET") && action.equals("image")) {
             var asset = studio.libraryAsset(id);
             file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));

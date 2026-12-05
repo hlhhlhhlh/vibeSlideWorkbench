@@ -24,10 +24,11 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 @contextmanager
-def workbench(root, data):
+def workbench(root, data, **settings):
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("SLIDEBRANCH_", "RIGHTAPI_", "IMAGE_"))}
     env.update(SLIDEBRANCH_DATA=str(data), SLIDEBRANCH_PORT="0")
+    env.update(settings)
     log = root / "server.log"
     with log.open("wb") as output:
         process = subprocess.Popen(
@@ -55,8 +56,9 @@ def workbench(root, data):
 
 
 class API:
-    def __init__(self, port):
+    def __init__(self, port, opener=OPENER):
         self.base = f"http://127.0.0.1:{port}/api"
+        self.opener = opener
 
     def request(self, path, data=None, *, status=200, binary=False, method=None):
         headers = {"X-SlideBranch": "1"}
@@ -65,7 +67,7 @@ class API:
             data = json.dumps(data).encode()
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            with OPENER.open(request, timeout=15) as response:
+            with self.opener.open(request, timeout=15) as response:
                 assert response.status == status, response.read()
                 return response.read() if binary else json.load(response)
         except urllib.error.HTTPError as error:
@@ -149,6 +151,8 @@ def smoke(root):
         api.request("/decks/import-xlsx", invalid_workbook(workbook), status=400)
         api.request("/decks/import-xlsx", b"invalid", status=400)
         assert len(api.request("/decks")["decks"]) == 3
+        empty = api.request("/decks", {"title": "空项目"}, status=201)["id"]
+        api.request(f"/decks/{empty}/workbook", status=409)
 
         slide = api.request(f"/decks/{deck}")["slides"][0]["id"]
         job = api.request(f"/slides/{slide}/generate", {}, status=201)["id"]
