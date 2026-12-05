@@ -1,6 +1,7 @@
 # Build output (Maven, jpackage images, ZIP, Inno Setup installer)
 /target/
 /.local-build/
+/slidebranch-cloud.env
 *.class
 *.jar
 !.mvn/wrapper/maven-wrapper.jar

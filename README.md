@@ -23,6 +23,8 @@ mvn package
 
 打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。Windows 新安装 Maven 后，新开 PowerShell 以加载更新的 PATH。
 
+从源码启动时，如需使用邮箱登录或云端图库，可把 [地址配置示例](packaging/cloud/slidebranch-cloud.env.example) 复制到仓库根目录并命名为 `slidebranch-cloud.env`。修改其中的云端地址后启动工作台。若同时设置了云端地址或 HTTP 开关的环境变量，环境变量优先。
+
 首次运行默认进入本地演示模式。生成原图时使用占位图，修改时在父图上叠加本次指令，便于在没有 API 密钥时验证整个流程。
 
 ## Electron 打包

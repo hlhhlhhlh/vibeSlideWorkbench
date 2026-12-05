@@ -10,6 +10,8 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -18,6 +20,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import studio.slidebranch.shared.CloudEndpoint;
 import studio.slidebranch.shared.ImageFiles;
@@ -45,9 +48,18 @@ final class CloudWorkbench {
 
     record Image(String contentType, byte[] body) {}
 
-    CloudWorkbench(Collaboration collaboration) {
+    CloudWorkbench(Collaboration collaboration) throws IOException {
         this.collaboration = collaboration;
-        endpoint = CloudEndpoint.fromEnvironment("SLIDEBRANCH_CLOUD_URL", "");
+        var config = new Properties();
+        var file = Path.of("slidebranch-cloud.env");
+        if (Files.exists(file)) {
+            try (var input = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                config.load(input);
+            }
+        }
+        endpoint = CloudEndpoint.fromEnvironment("SLIDEBRANCH_CLOUD_URL",
+                config.getProperty("SLIDEBRANCH_CLOUD_ORIGIN", "").strip(),
+                config.getProperty("SLIDEBRANCH_CLOUD_ALLOW_HTTP", "false").strip());
     }
 
     boolean configured() {

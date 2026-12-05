@@ -58,7 +58,7 @@ public final class Main {
     private URI shareAddress;
     private HttpServer sharingServer;
 
-    private Main(Studio studio, Executor requests) {
+    private Main(Studio studio, Executor requests) throws IOException {
         this.studio = studio;
         this.requests = requests;
         invitations = new Invitations(studio.db);

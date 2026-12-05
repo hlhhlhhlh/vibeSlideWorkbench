@@ -7,8 +7,12 @@ public record CloudEndpoint(URI origin) {
     private static final Pattern IPV4 = Pattern.compile("(?:0|[1-9][0-9]{0,2})(?:\\.(?:0|[1-9][0-9]{0,2})){3}");
 
     public static CloudEndpoint fromEnvironment(String addressVariable, String fallback) {
+        return fromEnvironment(addressVariable, fallback, "false");
+    }
+
+    public static CloudEndpoint fromEnvironment(String addressVariable, String fallback, String allowHttpFallback) {
         String address = Environment.get(addressVariable, Environment.get("SLIDEBRANCH_CLOUD_ORIGIN", fallback));
-        String allowHttp = Environment.get("SLIDEBRANCH_CLOUD_ALLOW_HTTP", "false");
+        String allowHttp = Environment.get("SLIDEBRANCH_CLOUD_ALLOW_HTTP", allowHttpFallback);
         if (!"true".equalsIgnoreCase(allowHttp) && !"false".equalsIgnoreCase(allowHttp)) {
             throw new IllegalArgumentException("SLIDEBRANCH_CLOUD_ALLOW_HTTP 必须为 true 或 false。");
         }

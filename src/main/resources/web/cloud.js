@@ -18,7 +18,6 @@ let cloudUploadNode = null;
 function renderCloudAccount() {
     const { configured, user, login_available: loginAvailable } = cloudStatus;
     document.documentElement.dataset.cloudConfigured = String(configured);
-    cloudAccountButton.hidden = !loginAvailable && !user;
     for (const button of cloudLoginButtons) {
         button.hidden = !loginAvailable || Boolean(user);
         button.disabled = cloudLoginInProgress;
@@ -35,8 +34,8 @@ function renderCloudAccount() {
     let accountMessage = "用邮箱接收 6 位验证码。首次验证成功后会自动创建云端账号。";
     let galleryMessage = "访客可浏览图片，登录后可以上传。";
     if (!configured) {
-        accountMessage = "此工作台尚未连接云服务。";
-        galleryMessage = accountMessage;
+        accountMessage = "此工作台还未配置云端地址。请在 slidebranch-cloud.env 中设置地址后重启。";
+        galleryMessage = "此工作台还未配置云端地址。";
     } else if (user) {
         label = "云端账号";
         accountMessage = "已登录：" + user.email;
