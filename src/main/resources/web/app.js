@@ -850,7 +850,9 @@ function renderEditor(editor, slide, viewed) {
         return;
     }
     bar.append(adopt);
-    bar.append(button("分享到云端", () => openCloudShare(viewed.id), "ghost cloud-share-button", false, "upload"));
+    if (state.data?.access === "owner") {
+        bar.append(button("分享到云端", () => openCloudShare(viewed.id), "ghost cloud-share-button", false, "upload"));
+    }
     if (!adopted) {
         bar.append(button("移入回收站", () => moveCandidateToTrash(viewed.id), "ghost", false, "trash"));
     }
@@ -1202,7 +1204,11 @@ $("name-form").onsubmit = (event) => {
         $("name-dialog").close();
     });
 };
-$("exports-button").onclick = () => $("exports-dialog").showModal();
+$("exports-button").onclick = () => {
+    $("export-workbook").hidden = !state.data?.slides.length;
+    $("export-workbook").href = "/api/decks/" + state.deck + "/workbook";
+    $("exports-dialog").showModal();
+};
 for (const format of ["pptx", "pdf"]) {
     $("export-" + format).onclick = () => act(() => api("/decks/" + state.deck + "/exports", "POST", { format }));
 }
@@ -1399,7 +1405,13 @@ $("import-file").onchange = async () => {
     }
     try {
         if (file.size > 8 * 1024 * 1024) {
-            throw new Error("JSON 文稿不能超过 8 MB。");
+            throw new Error("文稿不能超过 8 MB。");
+        }
+        if (/\.xlsx$/i.test(file.name)) {
+            const result = await api("/decks/import-xlsx", "POST", file);
+            location.hash = "#/deck/" + result.id;
+            toast("已导入 Excel 文稿");
+            return;
         }
         let input;
         try {

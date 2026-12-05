@@ -31,6 +31,8 @@ final class CloudWorkbench {
     private static final Base64.Encoder BASE64 = Base64.getUrlEncoder().withoutPadding();
     private static final byte[] EMPTY_JSON = "{}".getBytes(StandardCharsets.UTF_8);
     private static final int LOGIN_SECONDS = 15 * 60;
+    private static final int SESSION_CHECK_SECONDS = 30;
+    private static final int SESSION_RETRY_SECONDS = 5;
     private static final int MAX_PENDING_LOGINS = 1024;
     private static final int MAX_JSON = 1024 * 1024;
     private static final String LOGIN_PATH = "/api/cloud/callback";
@@ -42,7 +44,22 @@ final class CloudWorkbench {
 
     private record PendingLogin(String state, String verifier, String redirectUri, Instant expires) {}
 
-    private record Session(String token, JsonObject user, long accountId, Instant expires) {}
+    private static final class Session {
+        final String token;
+        final long accountId;
+        final Instant expires;
+        volatile JsonObject user;
+        Instant verifiedUntil;
+        Instant retryAfter = Instant.MIN;
+
+        Session(String token, JsonObject user, long accountId, Instant now, int seconds) {
+            this.token = token;
+            this.user = user;
+            this.accountId = accountId;
+            expires = now.plusSeconds(seconds);
+            verifiedUntil = now.plusSeconds(SESSION_CHECK_SECONDS);
+        }
+    }
 
     private record Response(int status, String contentType, byte[] body) {}
 
@@ -80,7 +97,7 @@ final class CloudWorkbench {
         if (session == null) {
             result.put("user", null);
         } else {
-            result.put("user", session.user());
+            result.put("user", session.user);
         }
         return result;
     }
@@ -143,14 +160,14 @@ final class CloudWorkbench {
         }
         long accountId = collaboration.identify(email);
         Instant now = Instant.now();
-        sessions.values().removeIf(session -> !session.expires().isAfter(now));
+        sessions.values().removeIf(session -> !session.expires.isAfter(now));
         removeSession(exchange);
         String browserSession = randomToken();
-        sessions.put(browserSession, new Session(accessToken, user, accountId, now.plusSeconds(seconds)));
+        sessions.put(browserSession, new Session(accessToken, user, accountId, now, seconds));
         setCookie(exchange, "workspace", browserSession, "/", "Strict", seconds);
     }
 
-    void logout(HttpExchange exchange) {
+    boolean logout(HttpExchange exchange) {
         requireLoginOrigin(exchange);
         String pending = cookie(exchange, "login");
         if (pending != null) {
@@ -160,8 +177,13 @@ final class CloudWorkbench {
         var session = removeSession(exchange);
         setCookie(exchange, "workspace", "", "/", "Strict", 0);
         if (session != null) {
-            requireSuccess(request("POST", "/api/oauth/revoke", session, "application/json", EMPTY_JSON, MAX_JSON));
+            try {
+                requireSuccess(request("POST", "/api/oauth/revoke", session, "application/json", EMPTY_JSON, MAX_JSON));
+            } catch (Problem unavailable) {
+                return false;
+            }
         }
+        return true;
     }
 
     JsonObject gallery(HttpExchange exchange, String query, String before) {
@@ -220,12 +242,16 @@ final class CloudWorkbench {
     }
 
     Collaboration.Client client(HttpExchange exchange) {
-        var session = current(exchange);
-        Long accountId = null;
-        if (session != null) {
-            accountId = session.accountId();
+        boolean local = localConnection(exchange);
+        try {
+            var session = current(exchange);
+            return new Collaboration.Client(session == null ? null : session.accountId, local);
+        } catch (Problem failure) {
+            if (local && failure.status() == 503) {
+                return new Collaboration.Client(null, true);
+            }
+            throw failure;
         }
-        return new Collaboration.Client(accountId, localConnection(exchange));
     }
 
     private Session current(HttpExchange exchange) {
@@ -237,11 +263,52 @@ final class CloudWorkbench {
             return null;
         }
         var session = sessions.get(key);
-        if (session != null && !session.expires().isAfter(Instant.now())) {
-            sessions.remove(key, session);
+        if (session == null) {
             return null;
         }
-        return session;
+        synchronized (session) {
+            Instant now = Instant.now();
+            if (sessions.get(key) != session) {
+                return null;
+            }
+            if (!session.expires.isAfter(now)) {
+                return discardSession(exchange, key, session);
+            }
+            if (session.verifiedUntil.isAfter(now)) {
+                return session;
+            }
+            if (session.retryAfter.isAfter(now)) {
+                throw sessionUnavailable();
+            }
+            try {
+                var result = request("GET", "/api/session", session, null, null, MAX_JSON, 2500, 2500);
+                if (result.status() == 401) {
+                    return discardSession(exchange, key, session);
+                }
+                var user = json(result).get("user");
+                if (user == null || !user.isJsonObject()
+                        || !session.user.get("email").equals(user.getAsJsonObject().get("email"))) {
+                    throw invalidResponse();
+                }
+                session.user = user.getAsJsonObject();
+                session.verifiedUntil = now.plusSeconds(SESSION_CHECK_SECONDS);
+            } catch (Problem unavailable) {
+                session.retryAfter = Instant.now().plusSeconds(SESSION_RETRY_SECONDS);
+                throw sessionUnavailable();
+            }
+            return sessions.get(key) == session ? session : null;
+        }
+    }
+
+    private Session discardSession(HttpExchange exchange, String key, Session session) {
+        if (sessions.remove(key, session)) {
+            setCookie(exchange, "workspace", "", "/", "Strict", 0);
+        }
+        return null;
+    }
+
+    private static Problem sessionUnavailable() {
+        return new Problem(503, "暂时无法确认云端账号状态，请稍后重试。");
     }
 
     private Session removeSession(HttpExchange exchange) {
@@ -253,15 +320,20 @@ final class CloudWorkbench {
     }
 
     private Response request(String method, String path, Session session, String contentType, byte[] body, int limit) {
+        return request(method, path, session, contentType, body, limit, 5000, 15000);
+    }
+
+    private Response request(String method, String path, Session session, String contentType, byte[] body, int limit,
+            int connectTimeout, int readTimeout) {
         try {
             var connection = (HttpURLConnection) endpoint.origin().resolve(path).toURL().openConnection();
             try {
                 connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(5000);
-                connection.setReadTimeout(15000);
+                connection.setConnectTimeout(connectTimeout);
+                connection.setReadTimeout(readTimeout);
                 connection.setRequestMethod(method);
                 if (session != null) {
-                    connection.setRequestProperty("Authorization", "Bearer " + session.token());
+                    connection.setRequestProperty("Authorization", "Bearer " + session.token);
                 }
                 if (body != null) {
                     connection.setDoOutput(true);

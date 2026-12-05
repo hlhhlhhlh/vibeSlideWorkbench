@@ -159,8 +159,10 @@ async function signOutOfCloud() {
     for (const button of cloudLogoutButtons) {
         button.disabled = true;
     }
+    let revoked;
     try {
-        await api("/cloud/logout", "POST", {});
+        const result = await api("/cloud/logout", "POST", {});
+        revoked = result.cloud_revoked;
     } catch (error) {
         await refreshCloudStatus().catch(() => {
             renderCloudAccount();
@@ -173,6 +175,9 @@ async function signOutOfCloud() {
         }
     }
     setCloudStatus({ ...cloudStatus, user: null });
+    if (!revoked) {
+        showCloudLoginError("已退出当前工作台。暂时无法确认云端会话已撤销。");
+    }
     if (cloudDialog.open) {
         await loadCloudGallery();
     }

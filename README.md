@@ -27,6 +27,16 @@ mvn package
 
 首次运行默认进入本地演示模式。生成原图时使用占位图，修改时在父图上叠加本次指令，便于在没有 API 密钥时验证整个流程。
 
+## 课设演示：Excel 文稿和统计报表
+
+1. 在首页下载「Excel 模板」。保留「项目」和「页面」两个工作表，填写项目标题、页序对应的各行及页面文字。通过「导入文稿」上传 .xlsx，确认导入的页面及文字。
+2. 在项目里点击「全部生成」，等待本地演示图生成。选择采用图并保存版本。打开「导出」，下载 Excel 文稿后可再次导入为独立项目。
+3. 在「导出」中打开「项目统计」。按 UTC 提交日期筛选，查看任务量、状态、模型分布和费用估算，下载 Word 报表。
+
+Excel 模板由工作台按原 JSON 文稿格式的字段生成。含页面的项目可导出当前页序、文字与风格，最多 500 页、8 MB。图片、任务和历史版本保留在原项目。导入使用现有文稿事务，任一页校验失败会回滚整个项目。统计从现有任务及页面表查询，包含被删除页面上的历史任务和重试。采用进度取当前有效页面。
+
+`mvn package` 构建后，运行 `python tests/smoke_coursework.py` 可在临时目录复测。两项功能使用现有 SQLite 表、JDBC 与 Apache POI。
+
 ## Electron 打包
 
 在仓库根目录运行 `./packaging/electron/build.ps1 -Portable` 可生成内置 Java 21 的 Windows x64 便携 ZIP。去掉 `-Portable` 会使用 Inno Setup 6 生成安装包。打包前可将 `SLIDEBRANCH_CLOUD_URL` 设为云端的 HTTPS 地址，作为客户端默认地址。
@@ -47,7 +57,7 @@ mvn package
 
 ### 云端账号与共享图库
 
-共享图库允许访客浏览。通过邮箱验证码登录后，成员可以上传图片、分享项目中选中的图片，以及撤回自己的分享。浏览者可将图片复制到本地素材库，再拖入项目。项目、候选图和导出保存在本机的数据目录。
+共享图库允许访客浏览。通过邮箱验证码登录后，成员可以上传图片并撤回自己的分享。将项目中的候选图发布到公开图库需要项目所有者权限。浏览者可将图片复制到本地素材库，再拖入项目。局域网成员可以新增和使用工作区素材。编辑或移除工作区素材需在项目主机上操作。项目、候选图和导出保存在本机的数据目录。
 
 在仓库根目录运行 `mvn package`，将生成的 `target/slidebranch-cloud.jar` 上传至安装了 Java 21 的服务器。在 Bash 中配置以下变量并启动服务。
 
@@ -61,7 +71,7 @@ export SLIDEBRANCH_SMTP_PASSWORD
 java -jar slidebranch-cloud.jar
 ```
 
-`SLIDEBRANCH_CLOUD_DATA` 需由运行服务的账号创建并持有写权限。QQ 邮箱默认使用 `smtp.qq.com:465` 并开启 TLS。使用其他支持隐式 TLS 的邮箱时，设置 `SLIDEBRANCH_SMTP_HOST` 和 `SLIDEBRANCH_SMTP_PORT`。在邮箱设置中启用 SMTP 并生成授权码。通过 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE` 指定白名单文件，使用 UTF-8 编码，每行一个邮箱，包含管理员邮箱。保存后即生效。没有配置文件时，服务使用管理员邮箱和 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS`。
+`SLIDEBRANCH_CLOUD_DATA` 需由运行服务的账号创建并持有写权限。QQ 邮箱默认使用 `smtp.qq.com:465` 并开启 TLS。使用其他支持隐式 TLS 的邮箱时，设置 `SLIDEBRANCH_SMTP_HOST` 和 `SLIDEBRANCH_SMTP_PORT`。在邮箱设置中启用 SMTP 并生成授权码。通过 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE` 指定白名单文件，使用 UTF-8 编码，每行一个邮箱，包含管理员邮箱。保存后立即作用于云端请求。工作台最多缓存 30 秒的会话校验，收到云端拒绝后清除本地会话。云端暂不可用时，项目主机可继续访问尚未绑定账号的本地项目。没有配置文件时，服务使用管理员邮箱和 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS`。
 
 云端可由 systemd 管理并随服务器开机启动。服务器准备和手动发布步骤见 [云端部署](docs/cloud-deployment.md)。
 

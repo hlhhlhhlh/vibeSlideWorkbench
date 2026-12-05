@@ -54,6 +54,7 @@ public final class Main {
     private final ProjectHistory history;
     private final ProjectTimeline timeline;
     private final ProjectPages pages;
+    private final ProjectStatistics statistics;
     private final Executor requests;
     private URI shareAddress;
     private HttpServer sharingServer;
@@ -63,6 +64,7 @@ public final class Main {
         this.requests = requests;
         invitations = new Invitations(studio.db);
         collaboration = new Collaboration(studio.db, invitations);
+        statistics = new ProjectStatistics(studio.db, collaboration);
         cloud = new CloudWorkbench(collaboration);
         trashCleanup = new TrashCleanup(studio);
         var activity = new ProjectActivity(studio.db);
@@ -265,8 +267,7 @@ public final class Main {
         switch (method + " " + path) {
             case "POST /api/cloud/login" -> json(exchange, 200, Map.of("url", cloud.beginLogin(exchange)));
             case "POST /api/cloud/logout" -> {
-                cloud.logout(exchange);
-                json(exchange, 200, Map.of("ok", true));
+                json(exchange, 200, Map.of("ok", true, "cloud_revoked", cloud.logout(exchange)));
             }
             case "GET /api/cloud/callback" -> {
                 var parameters = queryParameters(exchange);
@@ -275,6 +276,7 @@ public final class Main {
                 exchange.sendResponseHeaders(303, -1);
             }
             case "GET /api/cloud/connected" -> {
+                cloud.ensureSignedIn(exchange);
                 byte[] page = """
                         <!doctype html>
                         <html lang="zh-CN">
@@ -332,7 +334,7 @@ public final class Main {
             cloud.ensureSignedIn(exchange);
             var user = workspaceClient(exchange);
             long id = Long.parseLong(node.group(1));
-            authorizeProject(user, "nodes", id, method, "share");
+            authorizeProject(user, "nodes", id, method, "share").require(Collaboration.Access.OWNER);
             var data = body(exchange);
             String name = field(data, "name", 100);
             List<String> labels = List.of();
@@ -569,6 +571,15 @@ public final class Main {
 
     private boolean collectionRoute(HttpExchange exchange, String method, String path, Collaboration.Client user)
             throws Exception {
+        if (method.equals("GET") && path.equals("/api/decks/import-template-xlsx")) {
+            attachment(exchange, ProjectWorkbook.MIME_TYPE, "slidebranch-template.xlsx", ProjectWorkbook.template());
+            return true;
+        }
+        if (method.equals("POST") && path.equals("/api/decks/import-xlsx")) {
+            var input = ProjectWorkbook.read(read(exchange, ProjectWorkbook.MAX_BYTES));
+            created(exchange, new ProjectActions(studio).importDeck(input, user.newProjectOwner()));
+            return true;
+        }
         if (method.equals("POST") && path.equals("/api/decks/import")) {
             var input = JsonParser.parseString(new String(read(exchange, 8 * 1024 * 1024), StandardCharsets.UTF_8));
             if (!input.isJsonObject()) {
@@ -622,7 +633,7 @@ public final class Main {
             action = parts[4];
         }
         if (resource.equals("library")) {
-            libraryItemRoute(exchange, method, id, action);
+            libraryItemRoute(exchange, method, id, action, user);
             return;
         }
 
@@ -664,7 +675,11 @@ public final class Main {
         throw new Problem(404, "地址不存在。");
     }
 
-    private void libraryItemRoute(HttpExchange exchange, String method, long id, String action) throws Exception {
+    private void libraryItemRoute(HttpExchange exchange, String method, long id, String action,
+            Collaboration.Client user) throws Exception {
+        if (!user.local() && action.isEmpty() && (method.equals("PATCH") || method.equals("DELETE"))) {
+            throw new Problem(403, "请在项目主机上编辑或移除工作区素材。");
+        }
         if (method.equals("GET") && action.equals("image")) {
             var asset = studio.libraryAsset(id);
             file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));
@@ -690,7 +705,7 @@ public final class Main {
                 return;
             }
             if (method.equals("DELETE")) {
-                studio.deleteLibrary(id);
+                trashCleanup.deleteLibraryItem(id);
                 json(exchange, 200, Map.of("ok", true));
                 return;
             }
@@ -713,6 +728,18 @@ public final class Main {
                 case "GET" -> json(exchange, 200, Map.of("versions", history.list(user, id)));
                 case "POST" -> created(exchange, history.save(user, id, field(body(exchange), "name", 100)));
                 default -> throw new Problem(404, "地址不存在。");
+            }
+            return;
+        }
+        if (method.equals("GET") && (action.equals("statistics") || action.equals("statistics-docx"))) {
+            var values = queryParameters(exchange);
+            var range = ProjectStatistics.Range.parse(queryValue(values, "from", ""), queryValue(values, "until", ""));
+            var report = statistics.load(user, id, range);
+            if (action.equals("statistics-docx")) {
+                attachment(exchange, ProjectStatistics.WORD_MIME_TYPE, "project-" + id + "-statistics.docx",
+                        ProjectStatistics.word(report));
+            } else {
+                json(exchange, 200, report);
             }
             return;
         }
@@ -786,6 +813,8 @@ public final class Main {
                 json(exchange, 200, deck);
             }
             case "costs" -> json(exchange, 200, studio.costs(id));
+            case "workbook" -> attachment(exchange, ProjectWorkbook.MIME_TYPE, "project-" + id + ".xlsx",
+                    ProjectWorkbook.export(studio.db, id));
             default -> throw new Problem(404, "地址不存在。");
         }
     }
@@ -1061,6 +1090,11 @@ public final class Main {
         exchange.getResponseBody().write(data);
     }
 
+    private static void attachment(HttpExchange exchange, String type, String name, byte[] data) throws IOException {
+        exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=" + name);
+        bytes(exchange, 200, type, data);
+    }
+
     private static void file(HttpExchange exchange, Path path, String type) throws IOException {
         if (!Files.isRegularFile(path)) {
             throw new Problem(404, "文件不存在。");
@@ -1078,7 +1112,7 @@ public final class Main {
             case "/app.css", "/cloud.css" -> "text/css";
             case "/app.js", "/theme.js", "/collaboration.js", "/trash.js", "/trash-preview.js",
                     "/trash-candidate.js", "/cloud.js", "/history.js", "/history-compare.js",
-                    "/history-diff.js" -> "text/javascript";
+                    "/history-diff.js", "/statistics.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {
