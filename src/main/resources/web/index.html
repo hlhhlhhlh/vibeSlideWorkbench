@@ -8,12 +8,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,600;0,8..60,700;1,8..60,600&display=swap">
     <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/cloud.css">
     <script src="/theme.js"></script>
     <script src="/app.js" defer></script>
-    <script src="/accounts.js" defer></script>
     <script src="/trash.js" defer></script>
     <script src="/trash-preview.js" defer></script>
     <script src="/trash-candidate.js" defer></script>
+    <script src="/cloud.js" defer></script>
+    <script src="/collaboration.js" defer></script>
     <script src="/history.js" defer></script>
     <script src="/history-diff.js" defer></script>
     <script src="/history-compare.js" defer></script>
@@ -37,7 +39,10 @@
         <span id="mode" class="mode"></span>
         <button id="settings-button" class="ghost" type="button" aria-label="本机设置" title="本机设置"><span data-icon="settings"></span><span class="label">设置</span></button>
         <button id="theme-button" class="ghost theme-button" type="button"><span data-icon="theme"></span><span id="theme-label" class="label"></span></button>
-        <button id="account-button" type="button" class="ghost">账号</button>
+        <button id="cloud-button" class="ghost" type="button" aria-label="云端图库" title="云端图库" aria-haspopup="dialog"><span data-icon="image"></span><span class="label">云端图库</span></button>
+        <button id="cloud-account-button" class="primary" type="button" aria-label="邮箱登录" title="邮箱登录" aria-haspopup="dialog" hidden>
+            <span data-icon="mail"></span><span class="label">邮箱登录</span>
+        </button>
         <button id="members-button" type="button" class="ghost deck-only" hidden>邀请协作</button>
         <button id="history-button" type="button" class="ghost deck-only" disabled aria-label="版本管理" title="版本管理"><span data-icon="restore"></span><span class="label">版本管理</span></button>
         <button id="history-save" type="button" class="primary deck-only" disabled aria-label="保存版本" title="保存版本"><span data-icon="check"></span><span class="label">保存版本</span></button>
@@ -394,27 +399,65 @@
         </form>
     </dialog>
     <div id="toast" role="status" hidden></div>
-    <dialog id="account-dialog">
+    <dialog id="cloud-account-dialog" aria-labelledby="cloud-account-title">
         <div class="dialog-header">
-            <h2>工作区账号</h2>
-            <button type="button" class="icon" data-close="account-dialog" aria-label="关闭"><span data-icon="close"></span></button>
+            <h2 id="cloud-account-title">云端账号</h2>
+            <button type="button" class="icon" data-close="cloud-account-dialog" aria-label="关闭云端账号"><span data-icon="close"></span></button>
         </div>
-        <p id="account-status" role="status" class="muted"></p>
-        <form id="account-form" class="settings-form">
-            <label for="account-name">用户名</label>
-            <input id="account-name" maxlength="32" autocomplete="username" required>
-            <label for="account-password">密码</label>
-            <input id="account-password" type="password" autocomplete="current-password" maxlength="128"
-                   aria-describedby="account-password-help" required>
-            <small id="account-password-help" class="muted">注册密码请避开用户名、常见密码和简单重复。</small>
-            <div class="account-actions">
-                <button class="primary" type="submit" value="login">登录</button>
-                <button class="ghost" type="submit" value="register">注册并登录</button>
+        <p id="cloud-sign-in-status" class="muted" role="status"></p>
+        <div class="account-actions">
+            <button id="cloud-account-login" class="primary" type="button" hidden>使用邮箱验证码登录</button>
+            <button id="cloud-account-logout" class="ghost" type="button" hidden>退出云端账号</button>
+        </div>
+    </dialog>
+    <dialog id="cloud-dialog" aria-labelledby="cloud-title">
+        <div class="dialog-header">
+            <h2 id="cloud-title">云端图库</h2>
+            <button type="button" class="icon" data-close="cloud-dialog" aria-label="关闭云端图库"><span data-icon="close"></span></button>
+        </div>
+        <div class="cloud-account">
+            <p id="cloud-account-status" class="muted" role="status"></p>
+            <button id="cloud-login" class="ghost" type="button" hidden>邮箱登录</button>
+            <button id="cloud-logout" class="ghost" type="button" hidden>退出云端账号</button>
+        </div>
+        <div id="cloud-gallery-tools" class="cloud-tools" hidden>
+            <form id="cloud-search-form" class="cloud-search" role="search" aria-label="搜索云端图库">
+                <input id="cloud-search" type="search" maxlength="100" placeholder="搜索图片名称或标签" aria-label="搜索图片名称或标签">
+                <button type="submit" class="ghost">搜索</button>
+            </form>
+            <button id="cloud-upload" class="primary" type="button" hidden><span data-icon="upload"></span>上传参考图</button>
+        </div>
+        <p id="cloud-gallery-status" class="muted cloud-gallery-status" role="status"></p>
+        <div id="cloud-gallery" class="cloud-gallery"></div>
+        <button id="cloud-more" type="button" class="ghost" hidden>加载更多图片</button>
+    </dialog>
+    <dialog id="cloud-upload-dialog" aria-labelledby="cloud-upload-title">
+        <form id="cloud-upload-form" class="settings-form">
+            <div class="dialog-header">
+                <h2 id="cloud-upload-title">上传参考图</h2>
+                <button type="button" class="icon" data-close="cloud-upload-dialog" aria-label="关闭上传"><span data-icon="close"></span></button>
+            </div>
+            <div id="cloud-upload-preview" class="cloud-preview" hidden></div>
+            <div id="cloud-file-field" class="field">
+                <label for="cloud-file">选择 PNG 或 JPEG 图片（最多 20 MB）</label>
+                <input id="cloud-file" type="file" accept="image/png,image/jpeg">
+            </div>
+            <div class="field">
+                <label for="cloud-name">图片名称</label>
+                <input id="cloud-name" maxlength="100" required>
+            </div>
+            <div class="field">
+                <label for="cloud-tags">标签</label>
+                <input id="cloud-tags" maxlength="900" placeholder="例如：配色, 封面">
+            </div>
+            <p class="notice">发布后，任何访问云端图库的人都可以浏览和保存这张图片。</p>
+            <p id="cloud-upload-status" class="muted" role="status" hidden></p>
+            <div class="dialog-actions">
+                <button type="button" class="ghost" data-close="cloud-upload-dialog">取消</button>
+                <button id="cloud-publish" type="submit" class="primary">发布到云端图库</button>
             </div>
         </form>
-        <button id="account-logout" type="button" class="ghost" hidden>退出登录</button>
     </dialog>
-
     <dialog id="members-dialog">
         <div class="dialog-header">
             <h2>邀请协作</h2>
@@ -438,9 +481,9 @@
         </form>
         <h3 class="subheading">项目成员</h3>
         <div id="members-list"></div>
-        <form id="members-form" class="settings-form">
-            <label for="member-name">已注册的用户名</label>
-            <input id="member-name" maxlength="32" required>
+        <form id="members-form" class="settings-form" hidden>
+            <label for="member-email">协作者邮箱</label>
+            <input id="member-email" type="email" maxlength="254" required>
             <label for="member-permission">项目权限</label>
             <select id="member-permission"><option value="viewer">仅查看</option><option value="editor">可编辑</option></select>
             <div class="account-actions"><button type="submit" class="primary">保存权限</button></div>

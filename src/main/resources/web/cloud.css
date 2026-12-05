@@ -1,0 +1,135 @@
+html:not([data-cloud-configured="true"]) .cloud-share-button {
+    display: none;
+}
+
+#cloud-dialog {
+    width: min(860px, calc(100% - 32px));
+}
+
+#cloud-sign-in-status {
+    overflow-wrap: anywhere;
+}
+
+.cloud-account,
+.cloud-tools,
+.cloud-search,
+.cloud-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.cloud-account,
+.cloud-tools {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 8px 0;
+}
+
+.cloud-account {
+    border-bottom: 1px solid var(--line);
+}
+
+.cloud-account p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.cloud-search {
+    flex: 1 1 240px;
+}
+
+.cloud-search input {
+    flex: 1;
+    min-width: 0;
+}
+
+.cloud-gallery-status {
+    margin: 8px 0;
+}
+
+.cloud-gallery-status:empty {
+    display: none;
+}
+
+.cloud-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(195px, 100%), 1fr));
+    gap: 12px;
+    margin-top: 4px;
+}
+
+#cloud-more {
+    display: flex;
+    margin: 12px auto 0;
+}
+
+.cloud-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+.cloud-card-preview {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    background: var(--canvas);
+}
+
+.cloud-card-preview img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+
+.cloud-card-info {
+    flex: 1;
+    padding: 8px 10px;
+    overflow-wrap: anywhere;
+}
+
+.cloud-card-info h3,
+.cloud-card-info p {
+    margin: 0;
+}
+
+.cloud-card-info h3 {
+    font-size: 13px;
+}
+
+.cloud-card-info p {
+    font-size: 12px;
+    margin-top: 3px;
+}
+
+.cloud-card-actions {
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 2px 4px;
+    border-top: 1px solid var(--line);
+}
+
+.cloud-card-actions button {
+    padding-inline: 6px;
+    font-size: 12px;
+}
+
+.cloud-preview {
+    display: grid;
+    place-items: center;
+    padding: 6px;
+    border-radius: var(--radius);
+    background: var(--canvas);
+}
+
+.cloud-preview img {
+    display: block;
+    max-width: 100%;
+    max-height: 220px;
+    object-fit: contain;
+}

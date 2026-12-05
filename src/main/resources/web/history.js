@@ -132,6 +132,12 @@ $("history-button").onclick = () => {
     if (state.data) openProjectHistory(state.deck);
 };
 
+document.addEventListener("slidebranch-cloud-session", () => {
+    if (!cloudStatus.user && historyDialog.open) {
+        historyDialog.close();
+    }
+});
+
 $("history-filters").onsubmit = (event) => {
     event.preventDefault();
     const filters = { editor: historyEditor.value, from: historyFrom.value, until: historyUntil.value };

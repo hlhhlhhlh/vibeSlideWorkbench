@@ -14,6 +14,12 @@ const compareFields = [
 ];
 let historyComparison;
 
+document.addEventListener("slidebranch-cloud-session", () => {
+    if (document.body.dataset.view === "compare") {
+        route();
+    }
+});
+
 async function openHistoryComparison(deck, version) {
     const context = { deck, version, target: "", page: null, request: 0, restoring: false };
     historyComparison = context;

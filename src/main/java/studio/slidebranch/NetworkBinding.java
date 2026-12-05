@@ -11,12 +11,17 @@ import java.net.SocketException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.util.Locale;
+import studio.slidebranch.shared.Environment;
 
 record NetworkBinding(Inet4Address address, int subnetMask) {
     private static final String LOOPBACK = "127.0.0.1";
 
+    static NetworkBinding loopback() throws IOException {
+        return new NetworkBinding((Inet4Address) InetAddress.getByName(LOOPBACK), 0);
+    }
+
     static NetworkBinding fromEnvironment() throws IOException {
-        String input = Images.environment("SLIDEBRANCH_BIND", LOOPBACK).strip();
+        String input = Environment.get("SLIDEBRANCH_BIND", LOOPBACK).strip();
         if (!input.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
             throw new IllegalArgumentException("请输入本机无线网卡或以太网的 IPv4 地址。");
         }

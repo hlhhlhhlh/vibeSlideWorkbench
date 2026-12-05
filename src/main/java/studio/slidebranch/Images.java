@@ -24,12 +24,17 @@ import java.util.HexFormat;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
+import studio.slidebranch.shared.Environment;
+import studio.slidebranch.shared.ImageFiles;
 
 final class Images {
-    static final int MAX_BYTES = 20 * 1024 * 1024;
-    private static final int THUMBNAIL_EDGE = 320;
-    private final String key = environment("IMAGE_API_KEY", "");
-    private final String base = environment("IMAGE_API_BASE", "https://api.openai.com/v1").replaceAll("/+$", "");
+    static final int MAX_BYTES = ImageFiles.MAX_BYTES;
+
+    static String environment(String name, String fallback) {
+        return Environment.get(name, fallback);
+    }
+    private final String key = Environment.get("IMAGE_API_KEY", "");
+    private final String base = Environment.get("IMAGE_API_BASE", "https://api.openai.com/v1").replaceAll("/+$", "");
     private final String configuredModel;
     private final String size;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
@@ -105,7 +110,7 @@ final class Images {
             if (response.statusCode() / 100 != 2) {
                 throw new IOException("生图服务返回 HTTP " + response.statusCode() + "。");
             }
-            int limit = MAX_BYTES * 2;
+            int limit = ImageFiles.MAX_BYTES * 2;
             byte[] data = stream.readNBytes(limit + 1);
             if (data.length > limit) {
                 throw new IOException("生图响应超过大小限制。");
@@ -127,7 +132,7 @@ final class Images {
     record Asset(String hash, String key, String mime, int width, int height, int size) {}
 
     static Asset save(Path directory, byte[] bytes) throws Exception {
-        if (bytes.length == 0 || bytes.length > MAX_BYTES) {
+        if (bytes.length == 0 || bytes.length > ImageFiles.MAX_BYTES) {
             throw new Problem(400, "图片大小须在 1 字节到 20 MB 之间。");
         }
         String format;
@@ -173,39 +178,6 @@ final class Images {
         return new Asset(hash, storageKey, "image/" + format, width, height, bytes.length);
     }
 
-    static byte[] thumbnail(Path path) throws IOException {
-        if (!Files.isRegularFile(path)) {
-            throw new Problem(404, "图片文件不存在。");
-        }
-        try (var input = ImageIO.createImageInputStream(path.toFile())) {
-            var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) {
-                throw new Problem(422, "图片无法预览。");
-            }
-            var reader = readers.next();
-            try {
-                reader.setInput(input, true, true);
-                int edge = Math.max(reader.getWidth(0), reader.getHeight(0));
-                int step = Math.max(1, Math.ceilDiv(edge, THUMBNAIL_EDGE));
-                var params = reader.getDefaultReadParam();
-                params.setSourceSubsampling(step, step, 0, 0);
-                var sampled = reader.read(0, params);
-                var preview = new BufferedImage(sampled.getWidth(), sampled.getHeight(), BufferedImage.TYPE_INT_ARGB);
-                var graphics = preview.createGraphics();
-                try {
-                    graphics.drawImage(sampled, 0, 0, null);
-                } finally {
-                    graphics.dispose();
-                }
-                var output = new ByteArrayOutputStream();
-                ImageIO.write(preview, "png", output);
-                return output.toByteArray();
-            } finally {
-                reader.dispose();
-            }
-        }
-    }
-
     private static byte[] demo(Path parent, String instruction, long id) throws IOException {
         var image = new BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
@@ -242,13 +214,5 @@ final class Images {
         var output = new ByteArrayOutputStream();
         ImageIO.write(image, "png", output);
         return output.toByteArray();
-    }
-
-    static String environment(String name, String fallback) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) {
-            return fallback;
-        }
-        return value.strip();
     }
 }

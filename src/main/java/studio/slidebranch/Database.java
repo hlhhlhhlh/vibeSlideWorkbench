@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
-    private static final int SCHEMA_VERSION = 11;
+    private static final int SCHEMA_VERSION = 12;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -78,23 +78,45 @@ final class Database implements AutoCloseable {
         if (version < 5) {
             migrate(statement, "/project_actions.sql");
         }
-        if (version < 6) {
-            migrate(statement, "/accounts.sql");
-        }
-        if (version < 7) {
-            migrate(statement, "/invitations.sql");
-        }
         if (version < 8) {
             migrate(statement, "/trash.sql");
-            // Existing trash receives a full recovery window after upgrading.
+            // Existing trash receives a full recovery window when retention is first enabled.
             String deadline = "datetime('now', '" + Trash.RETENTION_MODIFIER + "')";
             statement.execute("UPDATE decks SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
             statement.execute("UPDATE slides SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
         }
-        if (version < 9) {
+        // The cloud and project history branches both shipped databases marked version 9.
+        boolean versionsExist = tableExists(statement, "deck_versions");
+        boolean activityExists = tableExists(statement, "project_activity");
+        migrate(statement, "/project_history_authors.sql");
+        if (tableExists(statement, "users")) {
+            if (versionsExist) {
+                migrate(statement, "/migrate_version_authors.sql");
+            }
+            if (activityExists) {
+                migrate(statement, "/migrate_activity_authors.sql");
+            }
+            migrate(statement, "/remove_local_accounts.sql");
+        }
+        if (!tableExists(statement, "cloud_accounts")) {
+            migrate(statement, "/collaboration.sql");
+            migrate(statement, "/invitations.sql");
+        }
+        if (!versionsExist) {
             migrate(statement, "/project_history.sql");
         }
-        migrate(statement, "/project_activity.sql");
+        if (!activityExists) {
+            migrate(statement, "/project_activity.sql");
+        }
+    }
+
+    private static boolean tableExists(Statement statement, String table) throws SQLException {
+        try (var query = statement.getConnection().prepareStatement("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")) {
+            query.setString(1, table);
+            try (var result = query.executeQuery()) {
+                return result.next();
+            }
+        }
     }
 
     private static void migrate(Statement statement, String resource) throws SQLException, IOException {

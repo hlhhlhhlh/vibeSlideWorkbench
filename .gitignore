@@ -1,5 +1,6 @@
 # Build output (Maven, jpackage images, ZIP, Inno Setup installer)
 /target/
+/.local-build/
 *.class
 *.jar
 !.mvn/wrapper/maven-wrapper.jar
@@ -10,6 +11,7 @@
 
 # Local runtime data: SQLite DB, settings (may hold API keys), generated images, exports
 /data/
+/cloud-data/
 *.db
 *.db-shm
 *.db-wal

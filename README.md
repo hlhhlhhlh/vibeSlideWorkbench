@@ -2,6 +2,15 @@
 
 SlideBranch 用整页图片制作演示稿。每页可以保存多个生成、上传或编辑得到的图片版本，采用的版本用于导出。
 
+## 客户端与云端
+
+| 构建产物 | 运行位置 | 职责 |
+| --- | --- | --- |
+| `target/slidebranch.jar` | 用户电脑，使用时启动 | 桌面启动器、浏览器编辑界面、本地 HTTP API、项目与素材库、局域网协作、生图与导出队列、回收站。通过 `CloudWorkbench` 连接共享图库。 |
+| `target/slidebranch-cloud.jar` | 云服务器，持续运行 | 邮箱验证码与会话、SMTP 发信、共享图库网页与 API、共享图片和缩略图存储。 |
+
+源码在 `src/main`。在仓库根目录运行 `mvn package` 可构建两个可执行 JAR。项目、候选图、生成任务及导出存入工作台的 `SLIDEBRANCH_DATA`。云端的 `SLIDEBRANCH_CLOUD_DATA` 存放云端账号、会话和主动发布的共享图片。局域网协作访问项目主机的工作台，主机需保持运行。
+
 ## 本地运行
 
 需要 JDK 21 和 Maven。Windows 上若 `java -version` 显示 Java 8，先在当前 PowerShell 中设置 JDK 路径。下面是这台电脑上的示例。
@@ -16,21 +25,56 @@ mvn package
 
 首次运行默认进入本地演示模式。生成原图时使用占位图，修改时在父图上叠加本次指令，便于在没有 API 密钥时验证整个流程。
 
+## Electron 打包
+
+在仓库根目录运行 `./packaging/electron/build.ps1 -Portable` 可生成内置 Java 21 的 Windows x64 便携 ZIP。去掉 `-Portable` 会使用 Inno Setup 6 生成安装包。打包前可将 `SLIDEBRANCH_CLOUD_URL` 设为云端的 HTTPS 地址，作为客户端默认地址。
+
 ## 多用户与项目共享
 
-1. 点右上角「账号」，注册并登录。首个账号成为本机工作区管理员，并接管已有的本地项目。启用账号前可继续按原来的单用户方式使用。
-2. 用普通窗口和无痕窗口打开同一个工作台地址，分别登录两个账号。每个账号首页只显示自己创建、导入或别人共享给它的项目。
-3. 项目所有者打开项目后点「邀请协作」，可按用户名添加成员，或生成邀请链接。查看者可以浏览和下载已有导出，编辑者可以修改页面。共享权限由项目所有者维护。
+在本机打开工作台即可创建、编辑和导出本地项目。绘图设置在运行工作台的电脑上管理。通过邮箱验证码登录后，可以访问自己拥有或受邀加入的共享项目。查看者可以浏览和下载已有导出，编辑者可以修改页面。共享权限由项目所有者维护。
 
-绘图设置由首个账号管理，素材库在工作区内共享。启动本副本时使用独立的数据目录，可从上游 v5 数据库升级。
+数据库升级时，旧的本地账号、成员权限和邀请链接会清除，已有演示稿保留为本地项目。已有版本和操作记录保留原来的保存人或操作者名称。重新分享时用云端邮箱登录并生成新邀请。
 
 ### 多台电脑分工编辑
 
-1. 正常打开工作台并登录。项目所有者打开演示稿，点「邀请协作」，选择权限并生成链接。工作台自动开启局域网共享。
-2. 点「复制链接」发给同一局域网的队友。队友打开邀请链接、登录或注册后会加入对应项目，可以各自分工编辑不同页面。
+1. 在主机配置队友也能访问的云服务。打开演示稿，点「邀请协作」，用邮箱验证码登录，再选择权限并生成链接。首次生成链接时，工作台把本地项目绑定给当前云端账号，并开启局域网共享。
+2. 将链接发给同一局域网的队友。队友打开链接，使用白名单内的邮箱完成验证，点「返回工作台」后即可加入。项目所有者可用邮箱调整已登录过该工作台的协作者权限。
 3. 邀请链接有效期为 24 小时。生成新链接会替换旧链接，也可主动撤销。移除成员或把编辑者降为查看者时，当前链接一并失效。
 
-邀请使用同一局域网的 HTTP 地址，主机需保持工作台运行。若防火墙拦截，可在可信专用网络允许 Java 的入站访问。也可用 `SLIDEBRANCH_BIND` 手动指定主机网卡的私有 IPv4 地址。
+邀请使用同一局域网的工作台 HTTP 地址，邮箱验证码在云端页面输入。主机需保持工作台运行。若防火墙拦截，可在可信专用网络允许 Java 的入站访问。也可用 `SLIDEBRANCH_BIND` 手动指定共享使用的私有 IPv4 地址，主机仍通过启动时显示的回环地址操作本地项目。
+
+### 云端账号与共享图库
+
+共享图库允许访客浏览。通过邮箱验证码登录后，成员可以上传图片、分享项目中选中的图片，以及撤回自己的分享。浏览者可将图片复制到本地素材库，再拖入项目。项目、候选图和导出保存在本机的数据目录。
+
+在仓库根目录运行 `mvn package`，将生成的 `target/slidebranch-cloud.jar` 上传至安装了 Java 21 的服务器。在 Bash 中配置以下变量并启动服务。
+
+```bash
+export SLIDEBRANCH_CLOUD_DATA=/var/lib/slidebranch-cloud
+export SLIDEBRANCH_CLOUD_ADMIN_EMAIL=admin@example.com
+export SLIDEBRANCH_SMTP_USERNAME=your-account@qq.com
+read -rsp 'QQ 邮箱 SMTP 授权码：' SLIDEBRANCH_SMTP_PASSWORD
+printf '\n'
+export SLIDEBRANCH_SMTP_PASSWORD
+java -jar slidebranch-cloud.jar
+```
+
+`SLIDEBRANCH_CLOUD_DATA` 需由运行服务的账号创建并持有写权限。QQ 邮箱默认使用 `smtp.qq.com:465` 并开启 TLS。使用其他支持隐式 TLS 的邮箱时，设置 `SLIDEBRANCH_SMTP_HOST` 和 `SLIDEBRANCH_SMTP_PORT`。在邮箱设置中启用 SMTP 并生成授权码。通过 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE` 指定白名单文件，使用 UTF-8 编码，每行一个邮箱，包含管理员邮箱。保存后即生效。没有配置文件时，服务使用管理员邮箱和 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS`。
+
+云端可由 systemd 管理并随服务器开机启动。服务器准备和手动发布步骤见 [云端部署](docs/cloud-deployment.md)。
+
+云服务默认监听 `127.0.0.1:8090`。无域名时可从自己的电脑建立 SSH 隧道，再启动本机工作台。以下两个命令分别在两个终端运行。
+
+```powershell
+ssh -N -L 127.0.0.1:8090:127.0.0.1:8090 ubuntu@SERVER_IPV4
+```
+
+```powershell
+$env:SLIDEBRANCH_CLOUD_URL = 'http://127.0.0.1:8090'
+& "$env:JAVA_HOME\bin\java.exe" -jar target/slidebranch.jar
+```
+
+通过工作台显示的 `127.0.0.1` 地址打开，点「邮箱登录」测试本机登录，也可直接打开 `http://127.0.0.1:8090` 浏览图库。直接部署时，服务器与 Electron 都可使用 `SLIDEBRANCH_CLOUD_ORIGIN` 指定同一个云端地址。默认使用 HTTPS，IPv4 HTTP 测试可将 `SLIDEBRANCH_CLOUD_ALLOW_HTTP` 设为 `true`。Electron 读取 `SlideBranch.exe` 同目录的 `slidebranch-cloud.env`，服务器读取 systemd 的 `cloud.env`。反向代理对 `/authorize` 及其子路径按来源 IP 限流。HTTP 连接不会加密浏览器与云服务之间的验证码、会话和上传内容。
 
 ## 版本管理
 
@@ -99,7 +143,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 ## 数据关系
 
-数据库使用 SQLite，服务启动时执行 [schema.sql](src/main/resources/schema.sql)。图片存为文件，SQLite 按 SHA-256 记录和复用素材。
+工作台使用 SQLite，启动时执行 [schema.sql](src/main/resources/schema.sql)。图片存为文件，SQLite 按 SHA-256 记录和复用素材。
 
 | 表 | 关系与用途 |
 | --- | --- |
@@ -115,7 +159,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 外键限制选图和父节点归属，节点生成后保持不可变。模型调用在数据库事务之外执行，成功后用短事务写入节点和状态。重启后会继续处理排队任务，中断的执行中任务标记为失败，可以从界面重试生成。导出时先保存图片和顺序的快照，再生成 16:9 文件。其他比例的图片按原比例居中，完整保留画面。
 
-应用供本机单用户使用。备份时先停止应用，再复制整个数据目录。
+备份工作台时先停止应用，再复制整个本地数据目录。
 
 升级路径包含版本 5 的页面要求合并迁移，移除 `boards` 表。旧页面、图片、采用记录和导出明细沿用原 ID，历史 Job 和上传节点保留原页面要求。旧库没有记录的历史项目风格、尺寸和付费任务价格保留为未知，旧排队任务继续按执行时配置的尺寸处理。迁移在事务中完成，并在提交前检查所有外键。
 
@@ -183,6 +227,6 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 首页项目卡片展示实际图片文件加导出文件的占用空间，包含回收站页面仍保留的文件，每个项目内部按文件去重。共享文件会分别计入引用它的项目，所有项目数字之和可能大于磁盘的实际总占用。数据库、设置与临时文件不计入此数字。
 
-数据库启动时迁移至版本 11。首次引入回收站时，旧库中已删除的项目和页面从升级时起保留 30 天。
+数据库启动时迁移至版本 12。首次启用回收站保留期时，旧库中已删除的项目和页面从升级时起保留 30 天。
 
 设置中的“同时生图任务数”保存到本机 settings.properties，保存后立即生效，重启后保留。调小数值时已运行的任务继续完成，新任务等到空位后启动。GET /api/settings 返回 generationConcurrency，POST /api/settings 可传非负整数 generationConcurrency，旧调用省略该字段时保留原值。

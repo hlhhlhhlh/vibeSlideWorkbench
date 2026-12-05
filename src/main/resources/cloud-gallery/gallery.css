@@ -1,0 +1,151 @@
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+    color: #202c26;
+    background: #f6f8f4;
+    --accent: #225840;
+    --panel: #fff;
+    --border: #cdd7ce;
+    --subtle: #52635a;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color: #e8f2ea;
+        background: #151f19;
+        --accent: #a7e3b9;
+        --panel: #212e25;
+        --border: #44584c;
+        --subtle: #adc4b7;
+    }
+}
+
+body {
+    margin: 0;
+}
+
+main {
+    max-width: 1240px;
+    padding: clamp(1.25rem, 5vw, 4rem);
+    margin: 0 auto;
+}
+
+header {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+h1 {
+    margin: 0;
+    font-size: clamp(1.7rem, 4vw, 2.5rem);
+}
+
+label {
+    display: block;
+    margin-bottom: 0.45rem;
+    color: var(--subtle);
+    font-size: 0.9rem;
+}
+
+.search-fields {
+    display: flex;
+    gap: 0.5rem;
+}
+
+input,
+button {
+    min-height: 2.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.45rem;
+    background: var(--panel);
+    font: inherit;
+    color: inherit;
+}
+
+input {
+    box-sizing: border-box;
+    width: min(17rem, 60vw);
+    padding: 0.35rem 0.65rem;
+}
+
+button {
+    padding: 0.35rem 0.85rem;
+    color: var(--accent);
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+#status {
+    min-height: 1.4em;
+    margin: 0.85rem 0;
+    color: var(--subtle);
+}
+
+.gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    align-items: start;
+    gap: 1rem;
+}
+
+.card {
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.65rem;
+    background: var(--panel);
+}
+
+.card a {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+}
+
+.card a:hover .card-title {
+    text-decoration: underline;
+}
+
+.card img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 0.6rem 0.6rem 0 0;
+    object-fit: contain;
+    background: color-mix(in srgb, var(--border) 25%, var(--panel));
+}
+
+.card-title,
+.card-tags {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.card-title {
+    padding: 0.75rem;
+    font-size: 1rem;
+    font-weight: 650;
+}
+
+.card-tags {
+    padding: 0 0.75rem 0.75rem;
+    color: var(--subtle);
+    font-size: 0.85rem;
+}
+
+.more {
+    margin: 1.25rem 0 0;
+}

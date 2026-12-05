@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>共享参考图库 · SlideBranch</title>
+    <link rel="stylesheet" href="/cloud-gallery.css">
+    <script src="/cloud-gallery.js" defer></script>
+</head>
+<body>
+    <main>
+        <header>
+            <h1>共享参考图库</h1>
+            <form id="search" role="search">
+                <label for="query">名称或标签</label>
+                <div class="search-fields">
+                    <input id="query" type="search" maxlength="100" spellcheck="false">
+                    <button type="submit">搜索</button>
+                </div>
+            </form>
+        </header>
+        <p id="status" role="status"></p>
+        <section id="gallery" class="gallery" aria-label="共享图片"></section>
+        <button id="more" class="more" type="button" hidden>加载更多</button>
+    </main>
+</body>
+</html>

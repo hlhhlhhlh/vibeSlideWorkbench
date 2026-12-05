@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -26,6 +27,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import studio.slidebranch.shared.Environment;
+import studio.slidebranch.shared.ImageFiles;
 import static studio.slidebranch.Database.number;
 
 public final class Main {
@@ -34,6 +37,8 @@ public final class Main {
     private static final Pattern TRASH_CONTENT_PATH = Pattern.compile("/api/trash/(deck|slide)/([1-9][0-9]*)/contents");
     private static final Pattern TRASH_CONTENT_IMAGE_PATH = Pattern.compile(
             "/api/trash/(deck|slide)/([1-9][0-9]*)/images/([1-9][0-9]*)/(image|thumbnail)");
+    private static final Pattern CLOUD_GALLERY_ITEM = Pattern.compile("/api/cloud/gallery/([1-9][0-9]*)(/image|/thumbnail|/import)?");
+    private static final Pattern CLOUD_SHARE_NODE = Pattern.compile("/api/cloud/nodes/([1-9][0-9]*)/share");
     private static final Pattern VERSION_PATH = Pattern.compile(
             "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)(/copy)?");
     private static final Pattern VERSION_IMAGE_PATH = Pattern.compile(
@@ -41,8 +46,9 @@ public final class Main {
     private static final Pattern VERSION_PAGE_RESTORE_PATH = Pattern.compile(
             "/api/decks/([1-9][0-9]*)/versions/([1-9][0-9]*)/pages/([1-9][0-9]*)/restore");
     private final Studio studio;
-    private final Accounts accounts;
+    private final Collaboration collaboration;
     private final Invitations invitations;
+    private final CloudWorkbench cloud;
     private final Trash trash;
     private final TrashCleanup trashCleanup;
     private final ProjectHistory history;
@@ -56,20 +62,35 @@ public final class Main {
         this.studio = studio;
         this.requests = requests;
         invitations = new Invitations(studio.db);
-        accounts = new Accounts(studio.db, invitations);
+        collaboration = new Collaboration(studio.db, invitations);
+        cloud = new CloudWorkbench(collaboration);
         trashCleanup = new TrashCleanup(studio);
         var activity = new ProjectActivity(studio.db);
-        timeline = new ProjectTimeline(studio.db, accounts);
-        pages = new ProjectPages(studio, accounts, activity);
-        trash = new Trash(studio, accounts, trashCleanup, activity);
-        history = new ProjectHistory(studio, accounts, trashCleanup, activity);
+        timeline = new ProjectTimeline(studio.db, collaboration);
+        pages = new ProjectPages(studio, collaboration, activity);
+        trash = new Trash(studio, collaboration, trashCleanup, activity);
+        history = new ProjectHistory(studio, collaboration, trashCleanup, activity);
     }
 
     public static void main(String[] args) throws Exception {
         System.setProperty("java.awt.headless", "true");
-        Path dir = Files.createDirectories(Path.of(Images.environment("SLIDEBRANCH_DATA", "data")).toAbsolutePath());
-        int port = Integer.parseInt(Images.environment("SLIDEBRANCH_PORT", "8080"));
+        if (args.length == 1 && args[0].equals("--cloud")) {
+            throw new IllegalArgumentException("请使用 java -jar slidebranch-cloud.jar 启动云端服务。");
+        }
+        Path dir = Files.createDirectories(Path.of(Environment.get("SLIDEBRANCH_DATA", "data")).toAbsolutePath());
+        int port = Integer.parseInt(Environment.get("SLIDEBRANCH_PORT", "8080"));
         start(dir, port, NetworkBinding.fromEnvironment());
+        if (args.length == 1 && args[0].equals("--exit-on-stdin-close")) {
+            Thread.ofVirtual().start(() -> {
+                try {
+                    System.in.transferTo(OutputStream.nullOutputStream());
+                } catch (IOException failure) {
+                    System.err.println(failure.getMessage());
+                } finally {
+                    System.exit(0);
+                }
+            });
+        }
     }
 
     static int start(Path dir, int port, NetworkBinding binding) throws Exception {
@@ -83,20 +104,21 @@ public final class Main {
         var studio = new Studio(db, dir);
         var requests = Executors.newVirtualThreadPerTaskExecutor();
         var main = new Main(studio, requests);
-        if (binding.isLan() && !main.accounts.enabled()) {
+        if (binding.isLan() && !main.cloud.supportsLanLogin()) {
             requests.shutdownNow();
             db.close();
             lock.release();
             lockFile.close();
-            throw new IllegalStateException("请先用本机模式注册首个账号，再启动局域网协作。");
+            throw new IllegalStateException("局域网协作需要配置队友可以访问的云服务。");
         }
-        var server = HttpServer.create(new InetSocketAddress(binding.address(), port), 32);
+        var localBinding = NetworkBinding.loopback();
+        var server = HttpServer.create(new InetSocketAddress(localBinding.address(), port), 32);
+        main.attach(server, localBinding);
+        if (binding.isLan()) {
+            main.startSharingListener(binding, server.getAddress().getPort());
+        }
         var workers = Executors.newScheduledThreadPool(2);
         var generations = new GenerationQueue(studio);
-        if (binding.isLan()) {
-            main.shareAddress = binding.url(server.getAddress().getPort());
-        }
-        main.attach(server, binding);
         workers.scheduleWithFixedDelay(() -> run(generations::dispatch), 0, 350, TimeUnit.MILLISECONDS);
         workers.scheduleWithFixedDelay(() -> run(studio::runExport), 0, 350, TimeUnit.MILLISECONDS);
         workers.scheduleWithFixedDelay(() -> run(main.trashCleanup::sweep), 0, 1, TimeUnit.DAYS);
@@ -113,7 +135,7 @@ public final class Main {
             });
         }));
         server.start();
-        String address = binding.url(server.getAddress().getPort()).toString();
+        String address = localBinding.url(server.getAddress().getPort()).toString();
         System.out.println("SlideBranch " + address.substring(0, address.length() - 1)
                 + " [" + studio.images.provider() + "]");
         return server.getAddress().getPort();
@@ -142,16 +164,19 @@ public final class Main {
             return shareAddress;
         }
         try {
-            var binding = NetworkBinding.automaticLan();
-            var listener = HttpServer.create(new InetSocketAddress(binding.address(), 0), 32);
-            attach(listener, binding);
-            listener.start();
-            sharingServer = listener;
-            shareAddress = binding.url(listener.getAddress().getPort());
-            return shareAddress;
+            return startSharingListener(NetworkBinding.automaticLan(), 0);
         } catch (IOException failure) {
             throw new Problem(409, "无法开启局域网共享。请确认主机已连接 Wi-Fi 或以太网。");
         }
+    }
+
+    private URI startSharingListener(NetworkBinding binding, int port) throws IOException {
+        var listener = HttpServer.create(new InetSocketAddress(binding.address(), port), 32);
+        attach(listener, binding);
+        listener.start();
+        sharingServer = listener;
+        shareAddress = binding.url(listener.getAddress().getPort());
+        return shareAddress;
     }
 
     private synchronized void stopSharing() {
@@ -177,7 +202,7 @@ public final class Main {
             }
             route(exchange, method, exchange.getRequestURI().getPath());
         } catch (Problem failure) {
-            json(exchange, failure.status, Map.of("error", failure.getMessage()));
+            json(exchange, failure.status(), Map.of("error", failure.getMessage()));
         } catch (IllegalArgumentException | JsonParseException failure) {
             json(exchange, 400, Map.of("error", "请求数据无效。"));
         } catch (Exception failure) {
@@ -195,11 +220,16 @@ public final class Main {
             staticFile(exchange, path);
             return;
         }
-        if (path.equals("/api/account") || path.startsWith("/api/account/")) {
-            accountRoute(exchange, method, path);
+        if (path.startsWith("/api/cloud/")) {
+            cloudRoute(exchange, method, path);
             return;
         }
-        var user = accounts.requireSessionIfEnabled(exchange);
+        var user = workspaceClient(exchange);
+        if (method.equals("POST") && path.equals("/api/invitations/accept")) {
+            long deck = invitations.accept(user.requireAccount(), field(body(exchange), "token", 80));
+            json(exchange, 200, Map.of("deck", deck));
+            return;
+        }
         if (path.equals("/api/trash") || path.startsWith("/api/trash/")) {
             trashRoute(exchange, method, path, user);
             return;
@@ -215,9 +245,117 @@ public final class Main {
         resourceRoute(exchange, method, path, user);
     }
 
-    private void settingsRoute(HttpExchange exchange, String method, Accounts.User user) throws Exception {
-        if (user != null && !user.workspaceAdmin()) {
-            throw new Problem(403, "只有工作区管理员可以管理本机设置。");
+    private Collaboration.Client workspaceClient(HttpExchange exchange) {
+        var client = cloud.client(exchange);
+        if (!client.local()) {
+            client.requireAccount();
+        }
+        return client;
+    }
+
+    private void cloudRoute(HttpExchange exchange, String method, String path) throws Exception {
+        exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+        if (method.equals("GET") && path.equals("/api/cloud/status")) {
+            json(exchange, 200, cloud.status(exchange));
+            return;
+        }
+        if (!cloud.configured()) {
+            throw new Problem(404, "本机尚未配置云端服务。");
+        }
+        switch (method + " " + path) {
+            case "POST /api/cloud/login" -> json(exchange, 200, Map.of("url", cloud.beginLogin(exchange)));
+            case "POST /api/cloud/logout" -> {
+                cloud.logout(exchange);
+                json(exchange, 200, Map.of("ok", true));
+            }
+            case "GET /api/cloud/callback" -> {
+                var parameters = queryParameters(exchange);
+                cloud.completeLogin(exchange, queryValue(parameters, "state", ""), queryValue(parameters, "code", ""));
+                exchange.getResponseHeaders().set("Location", "/api/cloud/connected");
+                exchange.sendResponseHeaders(303, -1);
+            }
+            case "GET /api/cloud/connected" -> {
+                byte[] page = """
+                        <!doctype html>
+                        <html lang="zh-CN">
+                        <meta charset="utf-8">
+                        <meta name="viewport" content="width=device-width, initial-scale=1">
+                        <title>SlideBranch 云端登录</title>
+                        <p>云端登录成功。请关闭此页，回到 SlideBranch 工作台。</p>
+                        </html>
+                        """.getBytes(StandardCharsets.UTF_8);
+                bytes(exchange, 200, "text/html; charset=utf-8", page);
+            }
+            case "GET /api/cloud/gallery" -> {
+                var parameters = queryParameters(exchange);
+                String query = queryValue(parameters, "q", "");
+                if (query.length() > 100) {
+                    throw new Problem(400, "搜索内容须在 100 个字符以内。");
+                }
+                json(exchange, 200, cloud.gallery(exchange, query, queryValue(parameters, "before", "")));
+            }
+            case "POST /api/cloud/gallery/upload" -> {
+                cloud.ensureSignedIn(exchange);
+                var parameters = queryParameters(exchange);
+                String name = queryValue(parameters, "name", "未命名素材");
+                var tags = parameters.getOrDefault("tag", List.of());
+                json(exchange, 201, cloud.upload(exchange, name, tags, read(exchange, ImageFiles.MAX_BYTES)));
+            }
+            default -> cloudItemRoute(exchange, method, path);
+        }
+    }
+
+    private void cloudItemRoute(HttpExchange exchange, String method, String path) throws Exception {
+        var galleryItem = CLOUD_GALLERY_ITEM.matcher(path);
+        if (galleryItem.matches()) {
+            long id = Long.parseLong(galleryItem.group(1));
+            String action = galleryItem.group(2);
+            if (method.equals("GET") && ("/image".equals(action) || "/thumbnail".equals(action))) {
+                var image = cloud.galleryImage(id, action);
+                bytes(exchange, 200, image.contentType(), image.body());
+                return;
+            }
+            if (method.equals("POST") && "/import".equals(action)) {
+                workspaceClient(exchange);
+                var item = cloud.galleryItem(id);
+                var image = cloud.galleryImage(id, "/image");
+                created(exchange, studio.uploadLibrary(image.body(), field(item, "name", 100), tags(item)));
+                return;
+            }
+            if (method.equals("DELETE") && action == null) {
+                json(exchange, 200, cloud.delete(exchange, id));
+                return;
+            }
+        }
+        var node = CLOUD_SHARE_NODE.matcher(path);
+        if (method.equals("POST") && node.matches()) {
+            cloud.ensureSignedIn(exchange);
+            var user = workspaceClient(exchange);
+            long id = Long.parseLong(node.group(1));
+            authorizeProject(user, "nodes", id, method, "share");
+            var data = body(exchange);
+            String name = field(data, "name", 100);
+            List<String> labels = List.of();
+            if (data.has("tags")) {
+                labels = tags(data);
+            }
+            var asset = studio.visibleNodeAsset(id);
+            Path file = studio.assets.resolve((String) asset.get("storage_key"));
+            try (var input = Files.newInputStream(file)) {
+                byte[] image = input.readNBytes(ImageFiles.MAX_BYTES + 1);
+                if (image.length > ImageFiles.MAX_BYTES) {
+                    throw new Problem(413, "图片超过共享图库大小限制。");
+                }
+                json(exchange, 201, cloud.upload(exchange, name, labels, image));
+            }
+            return;
+        }
+        throw new Problem(404, "地址不存在。");
+    }
+
+    private void settingsRoute(HttpExchange exchange, String method, Collaboration.Client user) throws Exception {
+        if (!user.local()) {
+            throw new Problem(403, "请在运行工作台的电脑上管理本机设置。");
         }
         if (method.equals("GET")) {
             json(exchange, 200, studio.settings.view());
@@ -245,7 +383,7 @@ public final class Main {
         throw new Problem(404, "地址不存在。");
     }
 
-    private void trashRoute(HttpExchange exchange, String method, String path, Accounts.User user) throws Exception {
+    private void trashRoute(HttpExchange exchange, String method, String path, Collaboration.Client user) throws Exception {
         if (method.equals("GET")) {
             readTrash(exchange, path, user);
             return;
@@ -273,7 +411,7 @@ public final class Main {
         }
     }
 
-    private void changeTrashedImage(HttpExchange exchange, String path, Accounts.User user) throws Exception {
+    private void changeTrashedImage(HttpExchange exchange, String path, Collaboration.Client user) throws Exception {
         var data = body(exchange);
         var root = trashItem(data);
         Long node = optionalId(data, "node");
@@ -297,7 +435,7 @@ public final class Main {
         }
     }
 
-    private void readTrash(HttpExchange exchange, String path, Accounts.User user) throws Exception {
+    private void readTrash(HttpExchange exchange, String path, Collaboration.Client user) throws Exception {
         if (path.equals("/api/trash")) {
             json(exchange, 200, trash.list(user));
             return;
@@ -353,26 +491,32 @@ public final class Main {
     private void imageResponse(HttpExchange exchange, Map<String, Object> asset, boolean thumbnail) throws IOException {
         Path source = studio.assets.resolve((String) asset.get("storage_key"));
         if (thumbnail) {
-            bytes(exchange, 200, "image/png", Images.thumbnail(source));
+            bytes(exchange, 200, "image/png", ImageFiles.thumbnail(source));
             return;
         }
         file(exchange, source, (String) asset.get("mime_type"));
     }
 
-    private boolean restoreVersionPageRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+    private boolean restoreVersionPageRoute(HttpExchange exchange, String method, String path, Collaboration.Client user)
             throws Exception {
         var restore = VERSION_PAGE_RESTORE_PATH.matcher(path);
-        if (!restore.matches()) return false;
-        if (!method.equals("POST")) throw new Problem(404, "地址不存在。");
+        if (!restore.matches()) {
+            return false;
+        }
+        if (!method.equals("POST")) {
+            throw new Problem(404, "地址不存在。");
+        }
         Long expected = optionalId(body(exchange), "edit_revision");
-        if (expected == null) throw new Problem(400, "请刷新对比后再恢复页面。");
+        if (expected == null) {
+            throw new Problem(400, "请刷新对比后再恢复页面。");
+        }
         boolean changed = history.restorePage(user, Long.parseLong(restore.group(1)), Long.parseLong(restore.group(2)),
                 Long.parseLong(restore.group(3)), expected);
         json(exchange, 200, Map.of("changed", changed));
         return true;
     }
 
-    private boolean versionRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+    private boolean versionRoute(HttpExchange exchange, String method, String path, Collaboration.Client user)
             throws Exception {
         var version = VERSION_PATH.matcher(path);
         if (version.matches()) {
@@ -393,7 +537,7 @@ public final class Main {
         return true;
     }
 
-    private void versionAction(HttpExchange exchange, String method, Accounts.User user, long deck, long id,
+    private void versionAction(HttpExchange exchange, String method, Collaboration.Client user, long deck, long id,
             boolean copying) throws Exception {
         if (copying) {
             if (!method.equals("POST")) {
@@ -408,7 +552,10 @@ public final class Main {
                 if (!value.isEmpty() && !value.matches("[1-9][0-9]*")) {
                     throw new Problem(400, "对比版本无效。");
                 }
-                Long other = value.isEmpty() ? null : Long.valueOf(value);
+                Long other = null;
+                if (!value.isEmpty()) {
+                    other = Long.valueOf(value);
+                }
                 json(exchange, 200, history.detail(user, deck, id, other));
             }
             case "DELETE" -> {
@@ -420,25 +567,25 @@ public final class Main {
         }
     }
 
-    private boolean collectionRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+    private boolean collectionRoute(HttpExchange exchange, String method, String path, Collaboration.Client user)
             throws Exception {
         if (method.equals("POST") && path.equals("/api/decks/import")) {
             var input = JsonParser.parseString(new String(read(exchange, 8 * 1024 * 1024), StandardCharsets.UTF_8));
             if (!input.isJsonObject()) {
                 throw new Problem(400, "文稿须为 JSON 对象。");
             }
-            created(exchange, new ProjectActions(studio).importDeck(input.getAsJsonObject(), Accounts.id(user)));
+            created(exchange, new ProjectActions(studio).importDeck(input.getAsJsonObject(), user.newProjectOwner()));
             return true;
         }
         if (path.equals("/api/decks")) {
             if (method.equals("GET")) {
-                json(exchange, 200, Map.of("decks", studio.decks(Accounts.id(user)),
+                json(exchange, 200, Map.of("decks", studio.decks(user),
                         "provider", studio.images.provider(), "model", studio.images.model()));
                 return true;
             }
             if (method.equals("POST")) {
                 String title = field(body(exchange), "title", 100);
-                created(exchange, studio.createDeck(title, "", Accounts.id(user)));
+                created(exchange, studio.createDeck(title, "", user.newProjectOwner()));
                 return true;
             }
         }
@@ -456,16 +603,16 @@ public final class Main {
             var parameters = queryParameters(exchange);
             String name = queryValue(parameters, "name", "未命名素材");
             var tags = parameters.getOrDefault("tag", List.of());
-            created(exchange, studio.uploadLibrary(read(exchange, Images.MAX_BYTES), name, tags));
+            created(exchange, studio.uploadLibrary(read(exchange, ImageFiles.MAX_BYTES), name, tags));
             return true;
         }
         return false;
     }
 
-    private void resourceRoute(HttpExchange exchange, String method, String path, Accounts.User user)
+    private void resourceRoute(HttpExchange exchange, String method, String path, Collaboration.Client user)
             throws Exception {
         String[] parts = path.split("/");
-        if (parts.length < 4 || parts.length > 5 || !parts[1].equals("api")) {
+        if (parts.length < 4 || parts.length > 5 || !parts[1].equals("api") || !parts[3].matches("[1-9][0-9]*")) {
             throw new Problem(404, "地址不存在。");
         }
         long id = Long.parseLong(parts[3]);
@@ -551,8 +698,8 @@ public final class Main {
         throw new Problem(404, "地址不存在。");
     }
 
-    private void deckRoute(HttpExchange exchange, String method, long id, String action, Accounts.Access access,
-            Accounts.User user) throws Exception {
+    private void deckRoute(HttpExchange exchange, String method, long id, String action, Collaboration.Access access,
+            Collaboration.Client user) throws Exception {
         if (action.equals("invitation")) {
             invitationRoute(exchange, method, id, access, user);
             return;
@@ -590,20 +737,21 @@ public final class Main {
         }
     }
 
-    private void invitationRoute(HttpExchange exchange, String method, long id, Accounts.Access access,
-            Accounts.User user) throws Exception {
-        if (user == null) {
-            throw new Problem(401, "请先登录以邀请成员。");
-        }
-        access.require(Accounts.Access.OWNER);
+    private void invitationRoute(HttpExchange exchange, String method, long id, Collaboration.Access access,
+            Collaboration.Client user) throws Exception {
+        user.requireAccount();
+        access.require(Collaboration.Access.OWNER);
         switch (method) {
             case "GET" -> json(exchange, 200, invitations.status(id));
             case "POST" -> {
+                if (!cloud.supportsLanLogin()) {
+                    throw new Problem(409, "生成邀请链接需要配置队友可以访问的云服务。");
+                }
                 String permission = field(body(exchange), "permission", 10);
                 if (!List.of("editor", "viewer").contains(permission)) {
                     throw new Problem(400, "请选择有效的邀请权限。");
                 }
-                json(exchange, 201, invitations.issue(id, permission, enableSharing()));
+                json(exchange, 201, invitations.issue(user, id, permission, enableSharing()));
             }
             case "DELETE" -> {
                 invitations.revoke(id);
@@ -613,26 +761,24 @@ public final class Main {
         }
     }
 
-    private void memberRoute(HttpExchange exchange, String method, long id, Accounts.Access access,
-            Accounts.User user) throws Exception {
-        if (user == null) {
-            throw new Problem(403, "请先注册账号以启用共享。");
-        }
-        access.require(Accounts.Access.OWNER);
+    private void memberRoute(HttpExchange exchange, String method, long id, Collaboration.Access access,
+            Collaboration.Client user) throws Exception {
+        user.requireAccount();
+        access.require(Collaboration.Access.OWNER);
         if (method.equals("GET")) {
-            json(exchange, 200, Map.of("members", accounts.members(id)));
+            json(exchange, 200, Map.of("members", collaboration.members(id)));
             return;
         }
         if (method.equals("POST")) {
             var data = body(exchange);
-            accounts.changeMember(user, id, field(data, "username", 32), field(data, "permission", 10));
+            collaboration.changeMember(user, id, field(data, "email", 254), field(data, "permission", 10));
             json(exchange, 200, Map.of("ok", true));
             return;
         }
         throw new Problem(404, "地址不存在。");
     }
 
-    private void readDeck(HttpExchange exchange, long id, String action, Accounts.Access access) throws Exception {
+    private void readDeck(HttpExchange exchange, long id, String action, Collaboration.Access access) throws Exception {
         switch (action) {
             case "" -> {
                 var deck = new LinkedHashMap<>(studio.deck(id));
@@ -665,7 +811,7 @@ public final class Main {
         }
     }
 
-    private void postDeckAction(HttpExchange exchange, long id, String action, Accounts.User user) throws Exception {
+    private void postDeckAction(HttpExchange exchange, long id, String action, Collaboration.Client user) throws Exception {
         JsonObject data = body(exchange);
         switch (action) {
             case "discard-candidates" -> json(exchange, 200, Map.of("moved", trash.discardCandidates(user, id)));
@@ -688,7 +834,7 @@ public final class Main {
         }
     }
 
-    private Accounts.Access authorizeProject(Accounts.User user, String resource, long id, String method, String action)
+    private Collaboration.Access authorizeProject(Collaboration.Client user, String resource, long id, String method, String action)
             throws SQLException {
         Long deck = switch (resource) {
             case "decks" -> id;
@@ -705,57 +851,21 @@ public final class Main {
         if (deck == null) {
             throw new Problem(404, "地址不存在。");
         }
-        var access = accounts.projectAccess(user, deck);
+        var access = collaboration.projectAccess(user, deck);
         studio.db.one("SELECT id FROM decks WHERE id=? AND deleted_at IS NULL", deck);
         if (!method.equals("GET")) {
             boolean ownerOnly = resource.equals("decks")
                     && (method.equals("DELETE") || action.equals("members"));
-            access.require(ownerOnly ? Accounts.Access.OWNER : Accounts.Access.EDITOR);
+            if (ownerOnly) {
+                access.require(Collaboration.Access.OWNER);
+            } else {
+                access.require(Collaboration.Access.EDITOR);
+            }
         }
         return access;
     }
 
-    private void accountRoute(HttpExchange exchange, String method, String path) throws Exception {
-        if (method.equals("GET") && path.equals("/api/account")) {
-            var result = new LinkedHashMap<String, Object>();
-            result.put("enabled", accounts.enabled());
-            result.put("user", accounts.current(exchange));
-            result.put("minimumPasswordLength", Accounts.MIN_PASSWORD_LENGTH);
-            json(exchange, 200, result);
-            return;
-        }
-        if (!method.equals("POST")) {
-            throw new Problem(404, "地址不存在。");
-        }
-        if (path.equals("/api/account/accept-invitation")) {
-            var user = accounts.requireSessionIfEnabled(exchange);
-            long deck = invitations.accept(user, field(body(exchange), "token", 80));
-            json(exchange, 200, Map.of("deck", deck));
-            return;
-        }
-        if (path.equals("/api/account/logout")) {
-            accounts.endSession(exchange);
-            json(exchange, 200, Map.of("ok", true));
-            return;
-        }
-        boolean register = path.equals("/api/account/register");
-        if (!register && !path.equals("/api/account/login")) {
-            throw new Problem(404, "地址不存在。");
-        }
-        var data = body(exchange);
-        String username = field(data, "username", 32);
-        var input = data.get("password");
-        if (input == null || !input.isJsonPrimitive() || !input.getAsJsonPrimitive().isString()
-                || input.getAsString().length() > 128) {
-            throw new Problem(400, "请填写有效密码。");
-        }
-        String password = input.getAsString();
-        var user = register ? accounts.register(username, password) : accounts.login(exchange, username, password);
-        accounts.startSession(exchange, user);
-        json(exchange, register ? 201 : 200, user);
-    }
-
-    private void slideAction(HttpExchange exchange, long id, String action, Accounts.User user) throws Exception {
+    private void slideAction(HttpExchange exchange, long id, String action, Collaboration.Client user) throws Exception {
         if (action.equals("upload")) {
             uploadSlide(exchange, id);
             return;
@@ -785,7 +895,11 @@ public final class Main {
             }
             case "move" -> {
                 Long position = optionalId(data, "position");
-                pages.move(user, id, position, position == null ? field(data, "direction", 10) : null);
+                String direction = null;
+                if (position == null) {
+                    direction = field(data, "direction", 10);
+                }
+                pages.move(user, id, position, direction);
                 json(exchange, 200, Map.of("ok", true));
             }
             case "select" -> {
@@ -816,7 +930,7 @@ public final class Main {
             }
             revision = Long.valueOf(revisionHeader);
         }
-        created(exchange, studio.upload(id, revision, read(exchange, Images.MAX_BYTES)));
+        created(exchange, studio.upload(id, revision, read(exchange, ImageFiles.MAX_BYTES)));
     }
 
     private static int count(JsonObject data) {
@@ -961,9 +1075,10 @@ public final class Main {
         String type = switch (path) {
             case "/import-example.json" -> "application/json";
             case "/" -> "text/html";
-            case "/app.css" -> "text/css";
-            case "/app.js", "/theme.js", "/accounts.js", "/trash.js", "/trash-preview.js",
-                    "/trash-candidate.js", "/history.js", "/history-compare.js", "/history-diff.js" -> "text/javascript";
+            case "/app.css", "/cloud.css" -> "text/css";
+            case "/app.js", "/theme.js", "/collaboration.js", "/trash.js", "/trash-preview.js",
+                    "/trash-candidate.js", "/cloud.js", "/history.js", "/history-compare.js",
+                    "/history-diff.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
         };
         if (path.equals("/")) {

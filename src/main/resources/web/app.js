@@ -65,6 +65,7 @@ const icons = {
     upload: "M12 21V9M7 14l5-5 5 5M5 3h14",
     check: "M5 12l5 5 9-10",
     image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01",
+    mail: "M3 5h18v14H3zM3 6l9 7 9-7",
     slides: "M3 5h18v12H3zM7 21h10",
     file: "M14 3H6v18h12V7l-4-4ZM14 3v4h4",
     retry: "M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5",
@@ -145,7 +146,7 @@ async function api(path, method = "GET", data) {
     const response = await fetch("/api" + path, { method, headers, body });
     const result = await response.json();
     if (!response.ok) {
-        if (response.status === 401 && !path.startsWith("/account")) {
+        if (response.status === 401 && !path.startsWith("/cloud/") && path !== "/invitations/accept") {
             document.dispatchEvent(new Event("slidebranch-login-required"));
         }
         const error = new Error(result.error || "操作失败");
@@ -630,7 +631,7 @@ function render() {
     $("style-button").disabled = !data || !editing;
     $("trash-button").disabled = !data || !editing;
     if (!editing) $("generate-all").disabled = true;
-    $("members-button").hidden = !(data?.access === "owner" && data.deck.owner_id != null);
+    $("members-button").hidden = data?.access !== "owner";
     $("slide-count").textContent = data ? String(slides.length) : "";
     renderSlides(slides);
     renderStage(slide, index, slides.length, viewed);
@@ -849,6 +850,7 @@ function renderEditor(editor, slide, viewed) {
         return;
     }
     bar.append(adopt);
+    bar.append(button("分享到云端", () => openCloudShare(viewed.id), "ghost cloud-share-button", false, "upload"));
     if (!adopted) {
         bar.append(button("移入回收站", () => moveCandidateToTrash(viewed.id), "ghost", false, "trash"));
     }

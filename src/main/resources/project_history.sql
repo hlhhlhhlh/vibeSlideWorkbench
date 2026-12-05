@@ -4,7 +4,7 @@ CREATE TABLE deck_versions (
     name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
     deck_title TEXT NOT NULL,
     deck_style TEXT NOT NULL,
-    created_by INTEGER REFERENCES users(id),
+    created_by INTEGER REFERENCES project_history_authors(id),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 --
