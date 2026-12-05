@@ -6,6 +6,18 @@ import java.sql.SQLException;
 import static studio.slidebranch.Database.number;
 
 final class TrashCleanup {
+    private static final String MARK_UNREFERENCED_ASSETS = """
+            UPDATE assets AS a SET purged_at=CURRENT_TIMESTAMP, file_deleted_at=NULL
+            WHERE a.purged_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM image_nodes n WHERE n.asset_id=a.id AND n.cleared_at IS NULL)
+                AND NOT EXISTS (SELECT 1 FROM library_items l WHERE l.asset_id=a.id AND l.deleted_at IS NULL)
+                AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN export_items i ON i.node_id=n.id
+                    WHERE n.asset_id=a.id)
+                AND NOT EXISTS (SELECT 1 FROM deck_version_slides v WHERE v.asset_id=a.id)
+                AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN generation_jobs j ON j.source_node_id=n.id
+                    WHERE n.asset_id=a.id AND j.status IN ('queued','running'))
+            """;
+
     private final Studio studio;
     private final Database db;
 
@@ -24,6 +36,22 @@ final class TrashCleanup {
             return null;
         });
         removePendingFiles();
+    }
+
+    void deleteLibraryItem(long item) throws Exception {
+        long asset = db.transaction(() -> {
+            var rows = db.rows("""
+                    SELECT asset_id FROM library_items WHERE id=? AND deleted_at IS NULL
+                    """, item);
+            if (rows.isEmpty()) {
+                throw new Problem(404, "素材不存在。");
+            }
+            long id = number(rows.getFirst(), "asset_id");
+            db.execute("UPDATE library_items SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", item);
+            db.execute(MARK_UNREFERENCED_ASSETS + " AND a.id=?", id);
+            return id;
+        });
+        removeImageFile(asset);
     }
 
     void expireSelected(Trash.Item item) throws SQLException {
@@ -110,41 +138,36 @@ final class TrashCleanup {
     }
 
     void markUnreferencedImages() throws SQLException {
-        db.execute("""
-                UPDATE assets AS a SET purged_at=CURRENT_TIMESTAMP, file_deleted_at=NULL
-                WHERE a.purged_at IS NULL
-                    AND EXISTS (SELECT 1 FROM image_nodes n WHERE n.asset_id=a.id AND n.cleared_at IS NOT NULL)
-                    AND NOT EXISTS (SELECT 1 FROM image_nodes n WHERE n.asset_id=a.id AND n.cleared_at IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM library_items l WHERE l.asset_id=a.id AND l.deleted_at IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN export_items i ON i.node_id=n.id
-                        WHERE n.asset_id=a.id)
-                    AND NOT EXISTS (SELECT 1 FROM deck_version_slides v WHERE v.asset_id=a.id)
-                    AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN generation_jobs j ON j.source_node_id=n.id
-                        WHERE n.asset_id=a.id AND j.status IN ('queued','running'))
+        db.execute(MARK_UNREFERENCED_ASSETS + """
+                AND EXISTS (SELECT 1 FROM image_nodes n WHERE n.asset_id=a.id AND n.cleared_at IS NOT NULL)
                 """);
     }
 
     private void removeImageFiles() throws Exception {
         for (var row : db.rows("SELECT id FROM assets WHERE purged_at IS NOT NULL AND file_deleted_at IS NULL")) {
-            long id = number(row, "id");
-            try {
-                db.transaction(() -> {
-                    var pending = db.rows("""
-                            SELECT storage_key FROM assets WHERE id=? AND purged_at IS NOT NULL AND file_deleted_at IS NULL
-                            """, id);
-                    if (!pending.isEmpty()) {
-                        String key = (String) pending.getFirst().get("storage_key");
-                        if (!key.matches("[0-9a-f]{64}\\.(png|jpeg)")) {
-                            throw new IOException("无效的图片存储文件名。");
-                        }
-                        Files.deleteIfExists(studio.assets.resolve(key));
-                        db.execute("UPDATE assets SET file_deleted_at=CURRENT_TIMESTAMP WHERE id=?", id);
+            removeImageFile(number(row, "id"));
+        }
+    }
+
+    private void removeImageFile(long id) throws Exception {
+        try {
+            db.transaction(() -> {
+                // Serialize the pending check and delete with re-uploads of the same hash.
+                var pending = db.rows("""
+                        SELECT storage_key FROM assets WHERE id=? AND purged_at IS NOT NULL AND file_deleted_at IS NULL
+                        """, id);
+                if (!pending.isEmpty()) {
+                    String key = (String) pending.getFirst().get("storage_key");
+                    if (!key.matches("[0-9a-f]{64}\\.(png|jpeg)")) {
+                        throw new IOException("无效的图片存储文件名。");
                     }
-                    return null;
-                });
-            } catch (IOException failure) {
-                System.err.println("回收图片 #" + id + " 失败，将重试。 " + failure.getMessage());
-            }
+                    Files.deleteIfExists(studio.assets.resolve(key));
+                    db.execute("UPDATE assets SET file_deleted_at=CURRENT_TIMESTAMP WHERE id=?", id);
+                }
+                return null;
+            });
+        } catch (IOException failure) {
+            System.err.println("回收图片 #" + id + " 失败，将重试。 " + failure.getMessage());
         }
     }
 

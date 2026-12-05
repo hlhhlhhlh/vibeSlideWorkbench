@@ -392,12 +392,6 @@ final class Studio {
         });
     }
 
-    void deleteLibrary(long id) throws SQLException {
-        if (db.execute("UPDATE library_items SET deleted_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL", id) == 0) {
-            throw new Problem(404, "素材不存在。");
-        }
-    }
-
     Map<String, Object> libraryAsset(long id) throws SQLException {
         return db.one("""
                 SELECT a.* FROM assets a JOIN library_items l ON l.asset_id=a.id

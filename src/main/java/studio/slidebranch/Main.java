@@ -701,7 +701,7 @@ public final class Main {
                 return;
             }
             if (method.equals("DELETE")) {
-                studio.deleteLibrary(id);
+                trashCleanup.deleteLibraryItem(id);
                 json(exchange, 200, Map.of("ok", true));
                 return;
             }

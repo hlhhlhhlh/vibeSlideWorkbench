@@ -7,11 +7,13 @@ import json
 import os
 import re
 import sqlite3
+import struct
 import subprocess
 import tempfile
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 JAR = Path(__file__).resolve().parents[1] / "target" / "slidebranch.jar"
 JAVA = (
@@ -86,6 +88,41 @@ def invalid_workbook(workbook):
     return damaged.getvalue()
 
 
+def single_pixel_png():
+    def chunk(name, content):
+        return (struct.pack(">I", len(content)) + name + content
+                + struct.pack(">I", zlib.crc32(name + content)))
+    return (bytes.fromhex("89504e470d0a1a0a")
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes((0, 160, 0, 12))))
+            + chunk(b"IEND", b""))
+
+
+def check_asset_cleanup(api, data, node):
+    image = api.request(f"/nodes/{node}", binary=True)
+    shared = api.request("/library/upload?name=shared", image, status=201)["id"]
+    api.request(f"/library/{shared}", method="DELETE")
+    assert api.request(f"/nodes/{node}", binary=True) == image
+
+    png = single_pixel_png()
+    before = set((data / "assets").glob("*.png"))
+    first = api.request("/library/upload?name=first", png, status=201)["id"]
+    second = api.request("/library/upload?name=second", png, status=201)["id"]
+    paths = set((data / "assets").glob("*.png")) - before
+    assert len(paths) == 1
+    file = paths.pop()
+    api.request(f"/library/{first}", method="DELETE")
+    assert file.is_file()
+    api.request(f"/library/{second}", method="DELETE")
+    api.request(f"/library/{second}", method="DELETE", status=404)
+    assert not file.exists()
+    assert before <= set((data / "assets").glob("*.png"))
+
+    revived = api.request("/library/upload?name=revived", png, status=201)["id"]
+    assert file.is_file()
+    assert api.request(f"/library/{revived}/image", binary=True) == png
+
+
 def smoke(root):
     data = root / "workspace"
     with workbench(root, data) as api:
@@ -136,6 +173,7 @@ def smoke(root):
         with ZipFile(io.BytesIO(report)) as archive:
             xml = archive.read("word/document.xml").decode()
             assert all(text in xml for text in [source["title"], "local-preview", day, "按模型"])
+        check_asset_cleanup(api, data, node)
 
     # Simulate a project owned by a cloud account to verify anonymous access is denied.
     with closing(sqlite3.connect(data / "slidebranch.db")) as connection, connection:
@@ -151,4 +189,4 @@ if __name__ == "__main__":
     assert JAR.is_file(), "Build the application with mvn package first."
     with tempfile.TemporaryDirectory(prefix="coursework-smoke-", dir=JAR.parent) as directory:
         smoke(Path(directory))
-    print("Excel round trip, transaction rollback, report and project permissions passed.")
+    print("Excel round trip, transaction rollback, report, project permissions and asset cleanup passed.")
