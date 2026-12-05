@@ -41,7 +41,7 @@ function renderCloudAccount() {
         accountMessage = "已登录：" + user.email;
         galleryMessage = accountMessage;
     } else if (cloudLoginInProgress) {
-        accountMessage = "请在新窗口完成邮箱登录。";
+        accountMessage = "请在新窗口输入验证码，验证成功后点「返回工作台」。";
         galleryMessage = accountMessage;
     } else if (!loginAvailable) {
         if (cloudStatus.local) {

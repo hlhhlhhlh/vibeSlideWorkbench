@@ -120,7 +120,7 @@ public final class CloudMain {
     private static void handle(HttpExchange exchange, URI origin, CloudAuth auth, CloudGallery gallery) throws IOException {
         try {
             var headers = exchange.getResponseHeaders();
-            headers.set("Content-Security-Policy", "default-src 'self'; form-action 'self' http://127.0.0.1:*; "
+            headers.set("Content-Security-Policy", "default-src 'self'; form-action 'self'; "
                     + "object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
             headers.set("X-Content-Type-Options", "nosniff");
             headers.set("Referrer-Policy", "no-referrer");
@@ -136,12 +136,11 @@ public final class CloudMain {
                 return;
             }
             if ("GET".equals(method) && path.equals("/cloud-auth.css")) {
-                try (var file = CloudMain.class.getResourceAsStream("/cloud-gallery/cloud-auth.css")) {
-                    if (file == null) {
-                        throw new IOException("Cloud authentication stylesheet is missing");
-                    }
-                    send(exchange, 200, "text/css; charset=utf-8", file.readAllBytes());
-                }
+                authAsset(exchange, "cloud-auth.css", "text/css; charset=utf-8");
+                return;
+            }
+            if ("GET".equals(method) && path.equals("/authorize/form.js")) {
+                authAsset(exchange, "cloud-auth.js", "text/javascript; charset=utf-8");
                 return;
             }
             auth.handle(exchange, method, path);
@@ -156,6 +155,15 @@ public final class CloudMain {
             }
         } finally {
             exchange.close();
+        }
+    }
+
+    private static void authAsset(HttpExchange exchange, String name, String type) throws IOException {
+        try (var file = CloudMain.class.getResourceAsStream("/cloud-gallery/" + name)) {
+            if (file == null) {
+                throw new IOException("Cloud authentication asset is missing");
+            }
+            send(exchange, 200, type, file.readAllBytes());
         }
     }
 

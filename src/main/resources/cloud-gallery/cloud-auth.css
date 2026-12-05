@@ -54,7 +54,8 @@ label {
 }
 
 input,
-button {
+button,
+.return-link {
     min-width: 0;
     min-height: 44px;
     padding: 8px 12px;
@@ -66,11 +67,22 @@ input {
     border: 1px solid #9aa8bf;
 }
 
-button {
+button,
+.return-link {
     color: #fff;
     background: #28468c;
     border: 1px solid #28468c;
     cursor: pointer;
+}
+
+.return-link {
+    display: inline-flex;
+    align-items: center;
+}
+
+button:disabled {
+    opacity: .65;
+    cursor: wait;
 }
 
 button.secondary {

@@ -148,13 +148,8 @@ final class CloudAuth implements AutoCloseable {
                 show(exchange, 400, id, email, "验证码无效、已过期或尝试次数已用完。请检查后重试。");
                 return;
             }
-            if (!"127.0.0.1".equals(URI.create(location).getHost())) {
-                String link = "<a href=\"%s\" rel=\"noreferrer\">返回工作台</a>".formatted(escape(location));
-                showPage(exchange, 200, "验证码已验证，请返回工作台完成登录。", link);
-                return;
-            }
-            exchange.getResponseHeaders().set("Location", location);
-            exchange.sendResponseHeaders(303, -1);
+            String link = "<a class=\"return-link\" href=\"%s\" rel=\"noreferrer\">返回工作台</a>".formatted(escape(location));
+            showPage(exchange, 200, "验证码已验证，请返回工作台完成登录。", link);
             return;
         }
         if (method.equals("POST") && path.equals("/api/oauth/token")) {
@@ -514,6 +509,7 @@ final class CloudAuth implements AutoCloseable {
                       <input type="hidden" name="email" value="%s">
                       <button class="secondary" type="submit">60 秒后可重发验证码</button>
                     </form>
+                    <script src="/authorize/form.js" defer></script>
                     """.formatted(id, escape(email), id, escape(email));
         }
         showPage(exchange, status, notice, content);
