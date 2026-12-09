@@ -90,7 +90,7 @@ final class ProjectTimeline {
                     NULL AS page_number, NULL AS page_title, v.id AS version_id, v.name AS version_name, v.created_at,
                     COALESCE(u.name,'本机使用者') AS actor,
                     (SELECT COUNT(*) FROM deck_version_slides p WHERE p.version_id=v.id) AS page_count
-                FROM deck_versions v LEFT JOIN project_history_authors u ON u.id=v.created_by CROSS JOIN filters f
+                FROM deck_versions v LEFT JOIN workbench_identities u ON u.id=v.created_by CROSS JOIN filters f
                 WHERE v.deck_id=? AND (f.editor IS NULL OR COALESCE(v.created_by,0)=f.editor)
                     AND (f.start_time IS NULL OR v.created_at>=f.start_time)
                     AND (f.end_time IS NULL OR v.created_at<f.end_time)
@@ -102,7 +102,7 @@ final class ProjectTimeline {
     private List<Map<String, Object>> editors(long deck) throws SQLException {
         return db.rows("""
                 SELECT DISTINCT COALESCE(v.created_by,0) AS id, COALESCE(u.name,'本机使用者') AS name
-                FROM deck_versions v LEFT JOIN project_history_authors u ON u.id=v.created_by
+                FROM deck_versions v LEFT JOIN workbench_identities u ON u.id=v.created_by
                 WHERE v.deck_id=? ORDER BY name,id
                 """, deck);
     }

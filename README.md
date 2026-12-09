@@ -147,7 +147,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 | 采用图片 | `POST /slides/{slide}/select`，如 `{"node":12}` | 仅在用户点「采用」时调用。预览状态由前端维护，导出读取每页的 `selected_node_id` |
 | 重试失败任务 | `POST /slides/{slide}/retry`，如 `{"job":21}` | 用原来的要求快照、父图和提示词提交新任务 |
 
-页面要求直接保存在 `slides`，`requirements_revision` 是本页内递增的版本号。新接口通过 `revision` 检查版本，上传时可用 `X-Requirements-Revision`。版本不符返回 409。同页旧图仍可作为 `parent`。每个 Job 的 `requirements_snapshot_json` 固定当时的要求和项目风格，`image_size` 固定输出尺寸。上传和素材拖入的节点独立保存要求快照，支持之后比较要求变化。
+页面要求保存在 `slide_requirements`，`slides.requirements_revision` 指向当前要求版本。新接口通过 `revision` 检查版本，上传时可用 `X-Requirements-Revision`。版本不符返回 409。同页旧图仍可作为 `parent`。API 从历史要求和项目风格组装 `requirements_snapshot_json`。上传和素材拖入的节点关联历史要求，生成任务还固定输出尺寸。重试任务引用原请求。
 
 现有前端继续使用 `/board`、`board` 和 `X-Board-Id`。响应中的 `slides[].board_id` 是版本号的兼容别名，`boards` 数组提供当前各页要求；历史快照从 Job 或上传节点读取。`nodes[].generation_job_id`、`nodes[].parent_id` 和 `jobs[].parent_node_id` 也保留为兼容字段，实际表字段分别为 `job_id` 和 `source_node_id`。
 
@@ -162,14 +162,15 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 | `decks` | 一套演示稿包含多页和多次导出 |
 | `slides` | 管理页序和当前选图，删除页面时保留历史 |
 | `assets` | 保存文件名、格式、尺寸和校验值 |
-| `library_items` | 保存素材名称和标签，引用去重后的文件 |
-| `image_nodes` | 记录所属页面、文件、可选的来源素材和来源 Job；一个 Job 最多有一张结果图 |
-| `generation_jobs` | 固定源图、页面要求快照、提示词、模型、尺寸和单价，记录执行状态和估算费用 |
+| `slide_requirements` | 按页面和版本号保存页面要求 |
+| `library_items`、`library_item_tags` | 素材引用去重后的文件，每个标签单独保存 |
+| `image_nodes` | 通过历史要求或任务关联页面，通过素材或直接引用关联图片文件 |
+| `generation_jobs` | 任务记录执行参数和状态。首次任务保存输入引用，重试引用原请求，费用在查询时估算 |
 | `exports` | 记录 PPTX 或 PDF 的导出任务 |
 | `export_items` | 按导出页序保存当时选中的节点 |
 | `project_activity` | 记录一次项目操作及其操作者，可关联被改动的页面和所用的项目版本 |
 
-外键限制选图和父节点归属，节点生成后保持不可变。模型调用在数据库事务之外执行，成功后用短事务写入节点和状态。重启后会继续处理排队任务，中断的执行中任务标记为失败，可以从界面重试生成。导出时先保存图片和顺序的快照，再生成 16:9 文件。其他比例的图片按原比例居中，完整保留画面。
+外键与触发器限制选图和父节点归属，节点生成后保持不可变。模型调用在数据库事务之外执行，成功后用短事务写入节点和状态。重启后会继续处理排队任务，中断的执行中任务标记为失败，可以从界面重试生成。导出时先保存图片和顺序的快照，再生成 16:9 文件。其他比例的图片按原比例居中，完整保留画面。完整的 15 张业务表和候选键见[本地数据库设计](docs/database-design.md)。
 
 备份工作台时先停止应用，再复制整个本地数据目录。
 

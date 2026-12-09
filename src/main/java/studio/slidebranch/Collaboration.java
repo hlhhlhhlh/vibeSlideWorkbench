@@ -46,8 +46,11 @@ final class Collaboration {
     }
 
     long identify(String email) throws SQLException {
-        db.execute("INSERT INTO cloud_accounts(email) VALUES(?) ON CONFLICT(email) DO NOTHING", email);
-        return number(db.one("SELECT id FROM cloud_accounts WHERE email=?", email), "id");
+        db.execute("""
+                INSERT INTO workbench_identities(name,kind) VALUES(?,'cloud')
+                ON CONFLICT(name COLLATE NOCASE) WHERE kind='cloud' DO NOTHING
+                """, email);
+        return number(db.one("SELECT id FROM workbench_identities WHERE kind='cloud' AND name=? COLLATE NOCASE", email), "id");
     }
 
     Access projectAccess(Client client, long deck) throws SQLException {
@@ -74,8 +77,8 @@ final class Collaboration {
 
     List<Map<String, Object>> members(long deck) throws SQLException {
         return db.rows("""
-                SELECT a.email,m.permission FROM deck_members m JOIN cloud_accounts a ON a.id=m.user_id
-                WHERE m.deck_id=? ORDER BY a.email
+                SELECT a.name AS email,m.permission FROM deck_members m JOIN workbench_identities a ON a.id=m.user_id
+                WHERE m.deck_id=? ORDER BY a.name COLLATE NOCASE
                 """, deck);
     }
 
@@ -86,7 +89,7 @@ final class Collaboration {
         }
         db.transaction(() -> {
             db.one("SELECT id FROM decks WHERE id=? AND owner_id=? AND deleted_at IS NULL", deck, owner);
-            var matches = db.rows("SELECT id FROM cloud_accounts WHERE email=?", email);
+            var matches = db.rows("SELECT id FROM workbench_identities WHERE kind='cloud' AND name=? COLLATE NOCASE", email);
             if (matches.isEmpty()) {
                 throw new Problem(404, "此邮箱尚未登录过这个工作台，可以先发送邀请链接。");
             }

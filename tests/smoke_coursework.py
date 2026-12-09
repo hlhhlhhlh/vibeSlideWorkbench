@@ -181,8 +181,12 @@ def smoke(root):
 
     # Simulate a project owned by a cloud account to verify anonymous access is denied.
     with closing(sqlite3.connect(data / "slidebranch.db")) as connection, connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (12,)
-        connection.execute("INSERT INTO cloud_accounts(id,email) VALUES(1,'fixture@example.test')")
+        assert connection.execute("PRAGMA user_version").fetchone() == (13,)
+        assert connection.execute("""
+            SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'
+        """).fetchone() == (15,)
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        connection.execute("INSERT INTO workbench_identities(id,name,kind) VALUES(1,'fixture@example.test','cloud')")
         connection.execute("UPDATE decks SET owner_id=1 WHERE id=?", (copy,))
     with workbench(root, data) as api:
         for endpoint in ("workbook", "statistics", "statistics-docx"):

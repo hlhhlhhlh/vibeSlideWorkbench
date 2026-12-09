@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
-    private static final int SCHEMA_VERSION = 12;
+    private static final int SCHEMA_VERSION = 13;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -85,6 +85,17 @@ final class Database implements AutoCloseable {
             statement.execute("UPDATE decks SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
             statement.execute("UPDATE slides SET purge_after=" + deadline + " WHERE deleted_at IS NOT NULL");
         }
+        if (version < 12) {
+            migrateToCloudAccounts(statement);
+        }
+        if (version < 13) {
+            migrate(statement, "/normalize_projects.sql");
+            migrate(statement, "/normalize_page_inputs.sql");
+            migrate(statement, "/normalize_library_tags.sql");
+        }
+    }
+
+    private static void migrateToCloudAccounts(Statement statement) throws SQLException, IOException {
         // The cloud and project history branches both shipped databases marked version 9.
         boolean versionsExist = tableExists(statement, "deck_versions");
         boolean activityExists = tableExists(statement, "project_activity");

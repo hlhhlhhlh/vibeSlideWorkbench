@@ -869,10 +869,10 @@ public final class Main {
             case "decks" -> id;
             case "slides" -> number(studio.db.one("SELECT deck_id FROM slides WHERE id=?", id), "deck_id");
             case "nodes" -> number(studio.db.one("""
-                    SELECT s.deck_id FROM image_nodes n JOIN slides s ON s.id=n.slide_id WHERE n.id=?
+                    SELECT s.deck_id FROM image_node_details n JOIN slides s ON s.id=n.slide_id WHERE n.id=?
                     """, id), "deck_id");
             case "jobs" -> number(studio.db.one("""
-                    SELECT s.deck_id FROM generation_jobs j JOIN slides s ON s.id=j.slide_id WHERE j.id=?
+                    SELECT s.deck_id FROM generation_job_details j JOIN slides s ON s.id=j.slide_id WHERE j.id=?
                     """, id), "deck_id");
             case "exports" -> number(studio.db.one("SELECT deck_id FROM exports WHERE id=?", id), "deck_id");
             default -> null;
