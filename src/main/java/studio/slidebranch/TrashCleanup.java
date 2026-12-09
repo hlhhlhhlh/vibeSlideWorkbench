@@ -9,12 +9,12 @@ final class TrashCleanup {
     private static final String MARK_UNREFERENCED_ASSETS = """
             UPDATE assets AS a SET purged_at=CURRENT_TIMESTAMP, file_deleted_at=NULL
             WHERE a.purged_at IS NULL
-                AND NOT EXISTS (SELECT 1 FROM image_nodes n WHERE n.asset_id=a.id AND n.cleared_at IS NULL)
+                AND NOT EXISTS (SELECT 1 FROM image_node_details n WHERE n.asset_id=a.id AND n.cleared_at IS NULL)
                 AND NOT EXISTS (SELECT 1 FROM library_items l WHERE l.asset_id=a.id AND l.deleted_at IS NULL)
-                AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN export_items i ON i.node_id=n.id
+                AND NOT EXISTS (SELECT 1 FROM image_node_details n JOIN export_items i ON i.node_id=n.id
                     WHERE n.asset_id=a.id)
                 AND NOT EXISTS (SELECT 1 FROM deck_version_slides v WHERE v.asset_id=a.id)
-                AND NOT EXISTS (SELECT 1 FROM image_nodes n JOIN generation_jobs j ON j.source_node_id=n.id
+                AND NOT EXISTS (SELECT 1 FROM image_node_details n JOIN generation_job_details j ON j.source_node_id=n.id
                     WHERE n.asset_id=a.id AND j.status IN ('queued','running'))
             """;
 
@@ -73,7 +73,7 @@ final class TrashCleanup {
         if (db.execute("""
                 UPDATE image_nodes AS n SET cleared_at=CURRENT_TIMESTAMP
                 WHERE n.id=? AND n.cleared_at IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM generation_jobs j
+                    AND NOT EXISTS (SELECT 1 FROM generation_job_details j
                         WHERE j.source_node_id=n.id AND j.status IN ('queued','running'))
                 """, node) == 0) {
             throw new Problem(409, "这张图片还有未完成的任务，请稍后再操作。");
@@ -87,13 +87,19 @@ final class TrashCleanup {
                 """);
         db.execute("""
                 UPDATE image_nodes AS n SET cleared_at=CURRENT_TIMESTAMP
-                WHERE n.cleared_at IS NULL AND EXISTS (SELECT 1 FROM slides s WHERE s.id=n.slide_id AND s.purged_at IS NOT NULL)
+                WHERE n.cleared_at IS NULL AND EXISTS (
+                    SELECT 1 FROM image_node_details i JOIN slides s ON s.id=i.slide_id
+                    WHERE i.id=n.id AND s.purged_at IS NOT NULL)
                 """);
         db.execute("""
                 DELETE FROM export_items WHERE export_id IN (
                     SELECT e.id FROM exports e JOIN decks d ON d.id=e.deck_id WHERE d.purged_at IS NOT NULL)
                 """);
-        db.execute("DELETE FROM project_activity WHERE deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)");
+        db.execute("""
+                DELETE FROM project_activity WHERE id IN (
+                    SELECT a.id FROM project_activity_details a JOIN decks d ON d.id=a.deck_id
+                    WHERE d.purged_at IS NOT NULL)
+                """);
         db.execute("DELETE FROM deck_versions WHERE deck_id IN (SELECT id FROM decks WHERE purged_at IS NOT NULL)");
         markUnreferencedImages();
     }
@@ -109,7 +115,7 @@ final class TrashCleanup {
                 WHERE d.deleted_at IS NOT NULL AND d.purged_at IS NULL
                     AND ((? IS NULL AND d.purge_after<=CURRENT_TIMESTAMP) OR d.id=?)
                     AND NOT EXISTS (SELECT 1 FROM exports e WHERE e.deck_id=d.id AND e.status IN ('queued','running'))
-                    AND NOT EXISTS (SELECT 1 FROM generation_jobs j JOIN slides s ON s.id=j.slide_id
+                    AND NOT EXISTS (SELECT 1 FROM generation_job_details j JOIN slides s ON s.id=j.slide_id
                         WHERE s.deck_id=d.id AND j.status IN ('queued','running'))
                 """, id, id);
     }
@@ -120,7 +126,7 @@ final class TrashCleanup {
                 WHERE s.deleted_at IS NOT NULL AND s.purged_at IS NULL
                     AND ((? IS NULL AND s.purge_after<=CURRENT_TIMESTAMP) OR s.id=?)
                     AND EXISTS (SELECT 1 FROM decks d WHERE d.id=s.deck_id AND d.deleted_at IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM generation_jobs j
+                    AND NOT EXISTS (SELECT 1 FROM generation_job_details j
                         WHERE j.slide_id=s.id AND j.status IN ('queued','running'))
                 """, id, id);
     }
@@ -130,16 +136,16 @@ final class TrashCleanup {
                 UPDATE image_nodes AS n SET cleared_at=CURRENT_TIMESTAMP
                 WHERE n.deleted_at IS NOT NULL AND n.cleared_at IS NULL
                     AND n.purge_after<=CURRENT_TIMESTAMP
-                    AND EXISTS (SELECT 1 FROM slides s JOIN decks d ON d.id=s.deck_id
-                        WHERE s.id=n.slide_id AND d.deleted_at IS NULL AND s.deleted_at IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM generation_jobs j
+                    AND EXISTS (SELECT 1 FROM image_node_details i JOIN slides s ON s.id=i.slide_id
+                        JOIN decks d ON d.id=s.deck_id WHERE i.id=n.id AND d.deleted_at IS NULL AND s.deleted_at IS NULL)
+                    AND NOT EXISTS (SELECT 1 FROM generation_job_details j
                         WHERE j.source_node_id=n.id AND j.status IN ('queued','running'))
                 """);
     }
 
     void markUnreferencedImages() throws SQLException {
         db.execute(MARK_UNREFERENCED_ASSETS + """
-                AND EXISTS (SELECT 1 FROM image_nodes n WHERE n.asset_id=a.id AND n.cleared_at IS NOT NULL)
+                AND EXISTS (SELECT 1 FROM image_node_details n WHERE n.asset_id=a.id AND n.cleared_at IS NOT NULL)
                 """);
     }
 

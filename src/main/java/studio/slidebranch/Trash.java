@@ -51,7 +51,7 @@ final class Trash {
                     UNION ALL
                     SELECT 'slide', s.id, d.id, COALESCE(NULLIF(s.title,''), '第 '||s.position||' 页'),
                         d.title, NULL, s.deleted_at,
-                        unixepoch(s.purge_after), (SELECT COUNT(*) FROM image_nodes n
+                        unixepoch(s.purge_after), (SELECT COUNT(*) FROM image_node_details n
                             WHERE n.slide_id=s.id AND n.deleted_at IS NULL AND n.cleared_at IS NULL), NULL, s.id
                     FROM slides s JOIN editable_decks d ON d.id=s.deck_id
                     WHERE d.deleted_at IS NULL AND s.deleted_at IS NOT NULL AND s.purged_at IS NULL
@@ -59,7 +59,7 @@ final class Trash {
                     SELECT 'candidate', n.id, d.id, NULL, d.title,
                         COALESCE(NULLIF(s.title,''), '第 '||s.position||' 页'), n.deleted_at,
                         unixepoch(n.purge_after), NULL, NULL, n.slide_id
-                    FROM image_nodes n JOIN slides s ON s.id=n.slide_id JOIN editable_decks d ON d.id=s.deck_id
+                    FROM image_node_details n JOIN slides s ON s.id=n.slide_id JOIN editable_decks d ON d.id=s.deck_id
                     WHERE d.deleted_at IS NULL AND s.deleted_at IS NULL
                         AND n.deleted_at IS NOT NULL AND n.cleared_at IS NULL
                     ORDER BY deleted_at DESC, id DESC
@@ -84,10 +84,10 @@ final class Trash {
             var scope = previewScope(user, kind, id);
             var pages = db.rows("""
                     SELECT s.id, s.title, s.position, s.page_type, s.required_text, s.content,
-                        s.local_style, s.selected_node_id FROM slides s WHERE %s ORDER BY s.position
+                        s.local_style, s.selected_node_id FROM slide_details s WHERE %s ORDER BY s.position
                     """.formatted(scope.pageFilter()), id);
             var images = db.rows("""
-                    SELECT n.id,n.slide_id FROM image_nodes n JOIN slides s ON s.id=n.slide_id
+                    SELECT n.id,n.slide_id FROM image_node_details n JOIN slides s ON s.id=n.slide_id
                     JOIN assets a ON a.id=n.asset_id WHERE %s
                         AND n.deleted_at IS NULL AND n.cleared_at IS NULL AND a.purged_at IS NULL
                     ORDER BY n.id DESC
@@ -108,7 +108,7 @@ final class Trash {
             var scope = previewScope(user, kind, id);
             return db.one("""
                     SELECT a.storage_key,a.mime_type,n.asset_id,n.slide_id,s.selected_node_id
-                    FROM image_nodes n JOIN slides s ON s.id=n.slide_id
+                    FROM image_node_details n JOIN slides s ON s.id=n.slide_id
                     JOIN assets a ON a.id=n.asset_id WHERE %s AND n.id=?
                         AND n.deleted_at IS NULL AND n.cleared_at IS NULL AND a.purged_at IS NULL
                     """.formatted(scope.pageFilter()), id, node);
@@ -157,7 +157,7 @@ final class Trash {
     void deleteCandidate(Collaboration.Client user, long node) throws Exception {
         db.transaction(() -> {
             var candidate = db.one("""
-                    SELECT n.slide_id, n.deleted_at FROM image_nodes n
+                    SELECT n.slide_id, n.deleted_at FROM image_node_details n
                     WHERE n.id=? AND n.cleared_at IS NULL
                     """, node);
             var page = studio.activeSlide(number(candidate, "slide_id"));
@@ -181,8 +181,8 @@ final class Trash {
             return db.execute("""
                     UPDATE image_nodes AS n SET deleted_at=CURRENT_TIMESTAMP, purge_after=datetime('now', ?)
                     WHERE n.deleted_at IS NULL AND n.cleared_at IS NULL
-                        AND EXISTS (SELECT 1 FROM slides s WHERE s.id=n.slide_id AND s.deck_id=?
-                            AND s.deleted_at IS NULL AND s.selected_node_id<>n.id)
+                        AND EXISTS (SELECT 1 FROM image_node_details i JOIN slides s ON s.id=i.slide_id
+                            WHERE i.id=n.id AND s.deck_id=? AND s.deleted_at IS NULL AND s.selected_node_id<>n.id)
                     """, RETENTION_MODIFIER, deck);
         });
     }
@@ -300,7 +300,7 @@ final class Trash {
     Map<String, Object> candidateAsset(Collaboration.Client user, long node) throws Exception {
         return db.transaction(() -> {
             var candidate = db.one("""
-                    SELECT a.storage_key, a.mime_type, n.asset_id, n.slide_id, s.deck_id FROM image_nodes n
+                    SELECT a.storage_key, a.mime_type, n.asset_id, n.slide_id, s.deck_id FROM image_node_details n
                     JOIN assets a ON a.id=n.asset_id JOIN slides s ON s.id=n.slide_id
                     JOIN decks d ON d.id=s.deck_id
                     WHERE n.id=? AND n.deleted_at IS NOT NULL AND n.cleared_at IS NULL AND a.purged_at IS NULL

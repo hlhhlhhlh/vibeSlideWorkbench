@@ -24,7 +24,8 @@ final class Invitations {
 
     Map<String, Object> status(long deck) throws SQLException {
         var rows = db.rows("""
-                SELECT token_hash,permission,expires_at FROM deck_invites WHERE deck_id=? AND expires_at>?
+                SELECT invite_token_hash AS token_hash,invite_permission AS permission,invite_expires_at AS expires_at
+                FROM decks WHERE id=? AND invite_expires_at>?
                 """, deck, Instant.now().getEpochSecond());
         if (rows.isEmpty()) {
             return Map.of("active", false);
@@ -48,10 +49,8 @@ final class Invitations {
             }
             db.one("SELECT id FROM decks WHERE id=? AND owner_id=? AND deleted_at IS NULL", deck, owner);
             db.execute("""
-                    INSERT INTO deck_invites(deck_id,token_hash,permission,expires_at) VALUES(?,?,?,?)
-                    ON CONFLICT(deck_id) DO UPDATE SET token_hash=excluded.token_hash,
-                        permission=excluded.permission,expires_at=excluded.expires_at
-                    """, deck, tokenHash, permission, expiration);
+                    UPDATE decks SET invite_token_hash=?,invite_permission=?,invite_expires_at=? WHERE id=?
+                    """, tokenHash, permission, expiration, deck);
             return null;
         });
         return Map.of("url", address + "#/invite/" + token, "expires_at", expiration,
@@ -59,7 +58,7 @@ final class Invitations {
     }
 
     void revoke(long deck) throws SQLException {
-        db.execute("DELETE FROM deck_invites WHERE deck_id=?", deck);
+        db.execute("UPDATE decks SET invite_expires_at=0 WHERE id=?", deck);
     }
 
     long accept(long account, String token) throws Exception {
@@ -68,9 +67,8 @@ final class Invitations {
         }
         return db.transaction(() -> {
             var rows = db.rows("""
-                    SELECT d.id,d.owner_id,i.permission FROM deck_invites i
-                    JOIN decks d ON d.id=i.deck_id
-                    WHERE i.token_hash=? AND i.expires_at>? AND d.deleted_at IS NULL
+                    SELECT id,owner_id,invite_permission AS permission FROM decks
+                    WHERE invite_token_hash=? AND invite_expires_at>? AND deleted_at IS NULL
                     """, hash(token), Instant.now().getEpochSecond());
             if (rows.isEmpty()) {
                 throw invalidLink();

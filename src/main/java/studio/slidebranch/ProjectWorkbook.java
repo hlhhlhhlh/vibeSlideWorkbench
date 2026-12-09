@@ -120,7 +120,7 @@ final class ProjectWorkbook {
                 db.one("SELECT title,style FROM decks WHERE id=? AND deleted_at IS NULL", deck),
                 db.rows("""
                         SELECT title,page_type,required_text,content,local_style
-                        FROM slides WHERE deck_id=? AND deleted_at IS NULL ORDER BY position LIMIT ?
+                        FROM slide_details WHERE deck_id=? AND deleted_at IS NULL ORDER BY position LIMIT ?
                         """, deck, MAX_PAGES + 1)));
         if (records.pages().isEmpty()) {
             throw new Problem(409, "请先添加页面，再导出 Excel 文稿。");

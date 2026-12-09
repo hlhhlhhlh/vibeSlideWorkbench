@@ -13,12 +13,12 @@ final class ProjectHistory {
             SELECT s.id AS source_slide_id, ROW_NUMBER() OVER (ORDER BY s.position) AS position,
                 s.title,s.page_type,s.required_text,s.content,s.local_style,n.asset_id,s.selected_node_id AS node_id,
                 s.edit_revision
-            FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
+            FROM slide_details s LEFT JOIN image_node_details n ON n.id=s.selected_node_id
             WHERE s.deck_id=? AND s.deleted_at IS NULL ORDER BY s.position
             """;
     private static final String VERSION_DETAILS = """
             SELECT v.*, COALESCE(u.name,'本机使用者') AS author
-            FROM deck_versions v LEFT JOIN project_history_authors u ON u.id=v.created_by
+            FROM deck_versions v LEFT JOIN workbench_identities u ON u.id=v.created_by
             """;
     private static final List<String> PAGE_FIELDS =
             List.of("position", "title", "page_type", "required_text", "content", "local_style", "asset_id");
@@ -49,7 +49,7 @@ final class ProjectHistory {
             return db.rows("""
                     SELECT v.id,v.name,v.created_at,COALESCE(u.name,'本机使用者') AS author,
                         (SELECT COUNT(*) FROM deck_version_slides s WHERE s.version_id=v.id) AS page_count
-                    FROM deck_versions v LEFT JOIN project_history_authors u ON u.id=v.created_by
+                    FROM deck_versions v LEFT JOIN workbench_identities u ON u.id=v.created_by
                     WHERE v.deck_id=? ORDER BY v.id DESC
                     """, deck);
         });
@@ -58,7 +58,7 @@ final class ProjectHistory {
     long save(Collaboration.Client user, long deck, String name) throws Exception {
         return db.transaction(() -> {
             var project = requireProject(user, deck, Collaboration.Access.EDITOR);
-            Long author = activity.authorId(user);
+            Long author = user.accountId();
             long version = db.insert("""
                     INSERT INTO deck_versions(deck_id,name,deck_title,deck_style,created_by) VALUES(?,?,?,?,?)
                     """, deck, name, project.title(), project.style(), author);
@@ -67,7 +67,7 @@ final class ProjectHistory {
                         required_text,content,local_style,asset_id)
                     SELECT ?,p.source_slide_id,p.position,p.title,p.page_type,p.required_text,p.content,p.local_style,p.asset_id FROM (
                     """ + LIVE_PAGES + ") p", version, deck);
-            activity.recordVersionSaved(author, deck, version, name);
+            activity.recordVersionSaved(author, version);
             return version;
         });
     }
@@ -120,7 +120,7 @@ final class ProjectHistory {
     boolean restorePage(Collaboration.Client user, long deck, long versionId, long slide, long expected) throws Exception {
         return db.transaction(() -> {
             requireProject(user, deck, Collaboration.Access.EDITOR);
-            var saved = version(deck, versionId);
+            version(deck, versionId);
             var source = db.one("SELECT * FROM deck_version_slides WHERE version_id=? AND source_slide_id=?",
                     versionId, slide);
             var current = currentPageForRestore(deck, slide, expected);
@@ -134,8 +134,7 @@ final class ProjectHistory {
                 studio.select(slide, node);
             }
             if (textChanged || imageChanged) {
-                activity.recordPage(user, slide, ProjectActivity.Action.PAGE_RESTORED,
-                        new ProjectActivity.Version(versionId, (String) saved.get("name")));
+                activity.recordPage(user, slide, ProjectActivity.Action.PAGE_RESTORED, versionId);
             }
             return textChanged || imageChanged;
         });
@@ -143,7 +142,7 @@ final class ProjectHistory {
 
     private Map<String, Object> currentPageForRestore(long deck, long slide, long expected) throws SQLException {
         var matches = db.rows("""
-                SELECT s.*, n.asset_id FROM slides s LEFT JOIN image_nodes n ON n.id=s.selected_node_id
+                SELECT s.*, n.asset_id FROM slide_details s LEFT JOIN image_node_details n ON n.id=s.selected_node_id
                 WHERE s.id=? AND s.deck_id=? AND s.deleted_at IS NULL
                 """, slide, deck);
         if (matches.isEmpty() || number(matches.getFirst(), "edit_revision") != expected) {
@@ -159,22 +158,21 @@ final class ProjectHistory {
         if (!requirementsChanged && Objects.equals(current.get("title"), source.get("title"))) {
             return false;
         }
-        int revisionIncrement = 0;
+        long revision = number(current, "requirements_revision");
         if (requirementsChanged) {
-            revisionIncrement = 1;
+            revision++;
+            studio.insertRequirements(slide, revision, (String) source.get("page_type"),
+                    (String) source.get("required_text"), (String) source.get("content"),
+                    (String) source.get("local_style"));
         }
-        db.execute("""
-                UPDATE slides SET title=?,page_type=?,required_text=?,content=?,local_style=?,
-                    requirements_revision=requirements_revision+? WHERE id=?
-                """, source.get("title"), source.get("page_type"), source.get("required_text"), source.get("content"),
-                source.get("local_style"), revisionIncrement, slide);
+        db.execute("UPDATE slides SET title=?,requirements_revision=? WHERE id=?", source.get("title"), revision, slide);
         return true;
     }
 
     private long restoredNode(long slide, long asset) throws SQLException {
         db.one("SELECT id FROM assets WHERE id=? AND purged_at IS NULL", asset);
         var candidates = db.rows("""
-                SELECT id FROM image_nodes WHERE slide_id=? AND asset_id=?
+                SELECT id FROM image_node_details WHERE slide_id=? AND asset_id=?
                     AND deleted_at IS NULL AND cleared_at IS NULL ORDER BY id DESC LIMIT 1
                 """, slide, asset);
         if (candidates.isEmpty()) {
@@ -214,11 +212,8 @@ final class ProjectHistory {
     }
 
     private void copyPage(long deck, Map<String, Object> page) throws Exception {
-        long id = db.insert("""
-                INSERT INTO slides(deck_id,position,title,page_type,required_text,content,local_style)
-                VALUES(?,?,?,?,?,?,?)
-                """, deck, page.get("position"), page.get("title"), page.get("page_type"),
-                page.get("required_text"), page.get("content"), page.get("local_style"));
+        long id = studio.insertSlide(deck, number(page, "position"), (String) page.get("title"), (String) page.get("page_type"),
+                (String) page.get("required_text"), (String) page.get("content"), (String) page.get("local_style"));
         if (page.get("asset_id") instanceof Number asset) {
             studio.select(id, studio.addRestoredImage(id, asset.longValue()));
         }

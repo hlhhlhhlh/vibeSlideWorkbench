@@ -18,7 +18,7 @@ final class ProjectStatistics {
     private static final String JOBS = """
             WITH project_jobs AS (
                 SELECT j.created_at,j.provider,j.model,j.status,j.estimated_cost_cents,j.billing_status
-                FROM generation_jobs j JOIN slides s ON s.id=j.slide_id
+                FROM generation_job_details j JOIN slides s ON s.id=j.slide_id
                 WHERE s.deck_id=? AND j.created_at>=? AND j.created_at<?
             )
             """;
@@ -82,7 +82,7 @@ final class ProjectStatistics {
                     db.rows("""
                             SELECT page_type, count(*) AS pages,
                                    count(selected_node_id) AS adopted
-                            FROM slides WHERE deck_id=? AND deleted_at IS NULL
+                            FROM slide_details WHERE deck_id=? AND deleted_at IS NULL
                             GROUP BY page_type ORDER BY page_type
                             """, deck));
         });

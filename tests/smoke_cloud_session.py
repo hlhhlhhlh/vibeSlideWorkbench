@@ -79,10 +79,10 @@ def smoke(root, cloud):
         slide = owner.request(f"/decks/{deck}/slides", {}, status=201)["id"]
         node = owner.request(f"/slides/{slide}/upload", single_pixel_png(), status=201)["id"]
         with closing(sqlite3.connect(data / "slidebranch.db")) as db, db:
-            db.execute("UPDATE decks SET owner_id=(SELECT id FROM cloud_accounts WHERE email=?) WHERE id=?",
+            db.execute("UPDATE decks SET owner_id=(SELECT id FROM workbench_identities WHERE name=? AND kind='cloud') WHERE id=?",
                        (owner_email, deck))
             db.execute("INSERT INTO deck_members(deck_id,user_id,permission) "
-                       "SELECT ?,id,'editor' FROM cloud_accounts WHERE email=?", (deck, editor_email))
+                       "SELECT ?,id,'editor' FROM workbench_identities WHERE name=? AND kind='cloud'", (deck, editor_email))
         assert editor.request(f"/decks/{deck}")["access"] == "editor"
         editor.request(f"/cloud/nodes/{node}/share", {"name": "测试"}, status=403)
         assert owner.request(f"/decks/{deck}")["access"] == "owner"

@@ -37,10 +37,7 @@ final class ProjectActions {
                     if (!List.of("封面", "内容", "章节", "总结").contains(type)) {
                         throw new Problem(400, "page_type 无效。");
                     }
-                    db.insert("""
-                            INSERT INTO slides(deck_id,position,title,page_type,required_text,content,local_style)
-                            VALUES(?,?,?,?,?,?,?)
-                            """, deck, position, text(page, "title", "", 100), type,
+                    studio.insertSlide(deck, position, text(page, "title", "", 100), type,
                             text(page, "required_text", "", 4000), text(page, "content", "", 4000),
                             text(page, "local_style", "", 4000));
                 } catch (Problem error) {
@@ -93,7 +90,7 @@ final class ProjectActions {
             long imageBytes = 0;
             for (var asset : db.rows("""
                     SELECT a.storage_key FROM assets a JOIN (
-                        SELECT n.asset_id FROM image_nodes n JOIN slides s ON s.id=n.slide_id WHERE s.deck_id=?
+                        SELECT n.asset_id FROM image_node_details n JOIN slides s ON s.id=n.slide_id WHERE s.deck_id=?
                             AND (n.cleared_at IS NULL OR EXISTS (SELECT 1 FROM export_items i WHERE i.node_id=n.id))
                         UNION
                         SELECT s.asset_id FROM deck_version_slides s JOIN deck_versions v ON v.id=s.version_id
