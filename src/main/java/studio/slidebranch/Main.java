@@ -580,6 +580,21 @@ public final class Main {
             created(exchange, new ProjectActions(studio).importDeck(input, user.newProjectOwner()));
             return true;
         }
+        if (method.equals("POST") && path.equals("/api/decks/import-pptx")) {
+            if (!user.local() || !exchange.getLocalAddress().getAddress().isLoopbackAddress()) {
+                throw new Problem(403, "请在安装了 Microsoft PowerPoint 的 Windows 电脑上打开本机工作台导入 PPTX。");
+            }
+            String title = queryValue(queryParameters(exchange), "title", "").strip();
+            if (title.isBlank()) {
+                title = "未命名演示稿";
+            }
+            if (title.codePointCount(0, title.length()) > 100) {
+                throw new Problem(400, "演示稿标题不能超过 100 字符。");
+            }
+            byte[] pptx = read(exchange, PowerPointImport.MAX_BYTES);
+            created(exchange, PowerPointImport.importDeck(new ProjectActions(studio), user.newProjectOwner(), title, pptx));
+            return true;
+        }
         if (method.equals("POST") && path.equals("/api/decks/import")) {
             var input = JsonParser.parseString(new String(read(exchange, 8 * 1024 * 1024), StandardCharsets.UTF_8));
             if (!input.isJsonObject()) {

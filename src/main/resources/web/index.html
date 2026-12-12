@@ -132,10 +132,10 @@
                     <button id="home-new" type="button" class="primary">
                         <span data-icon="plus"></span>新建项目
                     </button>
-                    <button id="import-deck" type="button" title="导入 Excel 或 JSON 文稿">
-                        <span data-icon="upload"></span>导入文稿
+                    <button id="import-deck" type="button" title="导入 PPTX、Excel 或 JSON 文稿">
+                        <span data-icon="upload"></span><span id="import-label" aria-live="polite">导入文稿</span>
                     </button>
-                    <input id="import-file" type="file" accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+                    <input id="import-file" type="file" accept=".pptx,.xlsx,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json" hidden>
                     <details id="templates">
                         <summary>下载模板<span data-icon="chevron"></span></summary>
                         <div class="template-links">

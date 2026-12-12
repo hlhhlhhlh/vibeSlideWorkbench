@@ -1656,14 +1656,34 @@ $("batch-form").onsubmit = (event) => {
 };
 
 // ---------- 导入文稿 ----------
-$("import-deck").onclick = () => $("import-file").click();
+$("import-deck").onclick = () => {
+    $("import-file").click();
+};
 $("import-file").onchange = async () => {
     const file = $("import-file").files[0];
     $("import-file").value = "";
-    if (!file) {
+    const control = $("import-deck");
+    if (!file || control.disabled) {
         return;
     }
+    setPending(control, true);
     try {
+        if (/\.pptx$/i.test(file.name)) {
+            if (file.size > 100 * 1024 * 1024) {
+                throw new Error("PPTX 文件不能超过 100 MB。");
+            }
+            $("import-label").textContent = "正在转图…";
+            const title = Array.from(file.name.slice(0, -5).trim()).slice(0, 100).join("");
+            const result = await api("/decks/import-pptx?" + new URLSearchParams({ title }), "POST", file);
+            if (document.body.dataset.view === "home") {
+                location.hash = "#/deck/" + result.id;
+            }
+            toast("PPTX 已导入，每页图片已自动采用");
+            return;
+        }
+        if (/\.ppt$/i.test(file.name)) {
+            throw new Error("请先在 PowerPoint 中将 .ppt 另存为 .pptx 再导入。");
+        }
         if (file.size > 8 * 1024 * 1024) {
             throw new Error("文稿不能超过 8 MB。");
         }
@@ -1684,6 +1704,9 @@ $("import-file").onchange = async () => {
         toast("已导入 " + (input.slides?.length ?? 0) + " 页，可以点「全部生成」一次出图");
     } catch (error) {
         toast(error.message, "error");
+    } finally {
+        $("import-label").textContent = "导入文稿";
+        setPending(control, false);
     }
 };
 

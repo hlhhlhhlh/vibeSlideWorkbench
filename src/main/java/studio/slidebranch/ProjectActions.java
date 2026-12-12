@@ -2,6 +2,7 @@ package studio.slidebranch;
 
 import com.google.gson.JsonObject;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +43,22 @@ final class ProjectActions {
                             text(page, "local_style", "", 4000));
                 } catch (Problem error) {
                     throw new Problem(400, "第 " + position + " 页 " + error.getMessage());
+                }
+            }
+            return deck;
+        });
+    }
+
+    long importImages(String title, Long owner, List<Path> images) throws Exception {
+        return db.transaction(() -> {
+            long deck = studio.createDeck(title, "", owner);
+            int position = 0;
+            for (Path image : images) {
+                position++;
+                long slide = studio.insertSlide(deck, position, "第 " + position + " 页", "内容", "", "", "");
+                try (var input = Files.newInputStream(image)) {
+                    long node = studio.upload(slide, null, input.readNBytes(Images.MAX_BYTES + 1));
+                    studio.select(slide, node);
                 }
             }
             return deck;

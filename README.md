@@ -213,6 +213,10 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 ## 文稿导入、多候选生成与空间清理
 
+在安装了 Microsoft PowerPoint 的 Windows 电脑上打开本机工作台，点击首页的「导入文稿」并选择 `.pptx` 文件（最多 100 MB、500 页）。工作台按原顺序把每页转为 PNG，保留原始宽高比，长边为 1920 像素。新项目以文件名命名，每页自动采用对应图片，可直接导出。文字和图形会合成一张静态图片，动画和可编辑对象不会保留。旧版 `.ppt` 文件请先在 PowerPoint 中另存为 `.pptx`。
+
+在上述环境中执行 `mvn package` 后，可运行 `python tests/smoke_pptx.py`。测试在临时目录里导出并重新导入一份包含重复页的文稿，检查图片尺寸、顺序、自动采用和错误文件处理。
+
 首页提供“导入文稿”和“下载文稿模板”。导入按页组织的 JSON 后创建一份新演示稿，并自动填入各页内容、必含文字与风格。示例见 [文稿模板](src/main/resources/web/import-example.json)。顶层提供必填的 title 和非空 slides 数组，style 可选。每页可填 title、page_type、required_text、content、local_style，缺省类型为“内容”，其他字段为空字符串。文件上限为 8 MB，页内内容字段沿用 4000 字符上限，任一页面校验失败时整份导入回滚。
 
 左侧页面列表上方可选择每页候选数，界面支持 1 到 4 张。单页生图、修改图片和“生成所有页”均使用此数量。后端按设置中的“同时生图任务数”执行生图任务，默认 4，0 表示不限，每张结果各自对应一个 Job，分别记录费用与失败原因。整稿生成会根据各页当前要求创建新候选图，已有采用图由用户按需切换。整稿进度显示成功数和失败数，可一键重试该批失败任务。
@@ -220,6 +224,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 | 操作 | 接口及行为 |
 | --- | --- |
 | 导入文稿 | POST /api/decks/import，请求体为模板 JSON，返回新演示稿 id |
+| 导入 PowerPoint | POST /api/decks/import-pptx?title=项目名，请求体为 PPTX 文件，返回新演示稿 id，仅限本机 |
 | 单页多个候选 | POST /api/slides/{slide}/generate，增加 count；修改图时继续传 parent 和 instruction。返回首个 id 以及全部 jobs ID |
 | 整稿生成 | POST /api/decks/{deck}/generate，传 count，返回全部 jobs ID。未传 count 时每页生成一张，API 支持 1 到 16 张 |
 | 回收站 | GET /api/trash，列出可恢复的项目、页面和候选图及到期时间 |
