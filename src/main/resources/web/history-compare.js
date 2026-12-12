@@ -186,7 +186,12 @@ async function restoreComparedPage(context, pair) {
     const label = "第 " + pair.current.position + " 页";
     const version = context.detail.version;
     const message = "将当前稿的" + label + "恢复到「" + version.name + "」？本页的文字要求、风格和采用图将替换为旧版。";
-    if (!window.confirm(message)) return;
+    if (!await confirmAction("恢复历史页面？", message, "恢复此页", "restore")) {
+        return;
+    }
+    if (historyComparison !== context || context.page !== pair.id) {
+        return;
+    }
     const path = versionPath(context.deck, version.id) + "/pages/" + pair.id + "/restore";
     context.restoring = true;
     compareRestorePage.disabled = true;
@@ -199,7 +204,7 @@ async function restoreComparedPage(context, pair) {
             refresh = true;
         }
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
         refresh = error.status === 409 && historyComparison === context && context.target === "";
     } finally {
         context.restoring = false;

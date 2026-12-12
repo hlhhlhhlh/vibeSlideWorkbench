@@ -314,40 +314,86 @@
     <dialog id="settings-dialog" aria-labelledby="settings-title">
         <form id="settings-form" class="settings-form">
             <div class="dialog-header">
-                <h2 id="settings-title">本机绘图设置</h2>
+                <span class="dialog-mark" data-icon="settings"></span>
+                <h2 id="settings-title">工作台设置</h2>
                 <button type="button" class="icon" data-close="settings-dialog" aria-label="关闭"><span data-icon="close"></span></button>
             </div>
-            <div class="field">
-                <label for="settings-key">RightAPI 密钥</label>
-                <input id="settings-key" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="settings-key-state">
-                <small id="settings-key-state"></small>
-            </div>
-            <label id="settings-remove-row" hidden><input type="checkbox" id="settings-remove"> 移除本机保存的密钥</label>
-            <div class="field">
-                <label for="settings-model">绘图模型</label>
-                <input id="settings-model" list="settings-models" maxlength="100" required>
-                <datalist id="settings-models">
-                    <option value="gpt-image-2"></option>
-                    <option value="gpt-image-2.5-flare"></option>
-                    <option value="gpt-image-2.5-sunburst"></option>
-                    <option value="gpt-image-2.6-flare"></option>
-                    <option value="gpt-image-2.6-sunburst"></option>
-                </datalist>
-            </div>
-            <div class="field">
-                <label for="settings-size">图片尺寸</label>
-                <input id="settings-size" list="settings-sizes" maxlength="20" required>
-                <datalist id="settings-sizes">
-                    <option value="1536x864">16:9 宽屏</option>
-                    <option value="2048x1152">16:9 高清</option>
-                    <option value="1024x1024">正方形</option>
-                    <option value="auto">自动</option>
-                </datalist>
-            </div>
-            <div class="field">
-                <label for="settings-concurrency">同时生图任务数</label>
-                <input id="settings-concurrency" type="number" min="0" step="1" value="4" required aria-describedby="settings-concurrency-hint">
-                <small id="settings-concurrency-hint">0 表示不限。保存后立即生效，正在执行的任务会继续完成。</small>
+            <div class="settings-layout">
+                <div class="settings-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+                    <button id="service-tab" class="ghost" type="button" role="tab" aria-controls="service-panel" aria-selected="true"><span data-icon="key"></span>绘图服务</button>
+                    <button id="size-tab" class="ghost" type="button" role="tab" aria-controls="size-panel" aria-selected="false" tabindex="-1"><span data-icon="image"></span>图片尺寸</button>
+                    <button id="queue-tab" class="ghost" type="button" role="tab" aria-controls="queue-panel" aria-selected="false" tabindex="-1"><span data-icon="layers"></span>并发设置</button>
+                    <button id="theme-tab" class="ghost" type="button" role="tab" aria-controls="theme-panel" aria-selected="false" tabindex="-1"><span data-icon="palette"></span>外观主题</button>
+                </div>
+                <section id="service-panel" role="tabpanel" aria-labelledby="service-tab">
+                    <div class="panel-intro">
+                        <h3>绘图服务</h3>
+                        <p class="muted">连接 RightAPI 生成图片。没有密钥时可使用本地演示。</p>
+                    </div>
+                    <div class="field">
+                        <label for="settings-key">RightAPI 密钥</label>
+                        <div class="key-field">
+                            <input id="settings-key" type="password" placeholder="输入 API 密钥" autocomplete="new-password" maxlength="1024" aria-describedby="settings-key-state">
+                            <button id="reveal-key" class="icon" type="button" aria-label="显示输入的密钥" aria-pressed="false" title="显示输入的密钥"><span data-icon="eye"></span></button>
+                        </div>
+                        <small id="settings-key-state"></small>
+                    </div>
+                    <label id="settings-remove-row" hidden><input type="checkbox" id="settings-remove"> 移除本机保存的密钥</label>
+                    <div class="field">
+                        <label for="settings-model">绘图模型</label>
+                        <input id="settings-model" list="settings-models" maxlength="100" required>
+                        <datalist id="settings-models">
+                            <option value="gpt-image-2"></option>
+                            <option value="gpt-image-2.5-flare"></option>
+                            <option value="gpt-image-2.5-sunburst"></option>
+                            <option value="gpt-image-2.6-flare"></option>
+                            <option value="gpt-image-2.6-sunburst"></option>
+                        </datalist>
+                    </div>
+                </section>
+                <section id="size-panel" role="tabpanel" aria-labelledby="size-tab" hidden>
+                    <div class="panel-intro">
+                        <h3>图片尺寸</h3>
+                        <p class="muted">选择常用尺寸，或输入模型支持的宽度和高度。</p>
+                    </div>
+                    <div class="size-options" role="group" aria-label="常用尺寸">
+                        <button type="button" data-size="1536x864"><span class="ratio"></span>宽屏<small>1536 × 864</small></button>
+                        <button type="button" data-size="2048x1152"><span class="ratio">HD</span>高清宽屏<small>2048 × 1152</small></button>
+                        <button type="button" data-size="1024x1024"><span class="ratio square"></span>正方形<small>1024 × 1024</small></button>
+                        <button type="button" data-size="auto"><span data-icon="sparkle"></span>自动<small>模型决定</small></button>
+                    </div>
+                    <div class="field">
+                        <label for="settings-size">输出尺寸</label>
+                        <input id="settings-size" maxlength="20" required placeholder="例如 1536x864">
+                    </div>
+                </section>
+                <section id="queue-panel" role="tabpanel" aria-labelledby="queue-tab" hidden>
+                    <div class="panel-intro">
+                        <h3>并发设置</h3>
+                        <p class="muted">限制同时生成的图片数量，超出的任务会排队等待。</p>
+                    </div>
+                    <div class="field">
+                        <label for="settings-concurrency">同时生图任务数</label>
+                        <input id="settings-concurrency" type="number" min="0" step="1" value="4" required aria-describedby="settings-concurrency-hint">
+                        <small id="settings-concurrency-hint">填 0 表示不限。保存后立即生效，正在执行的任务会继续完成。</small>
+                    </div>
+                </section>
+                <section id="theme-panel" role="tabpanel" aria-labelledby="theme-tab" hidden>
+                    <div class="panel-intro">
+                        <h3>外观主题</h3>
+                        <p class="muted">主题保存在当前浏览器中，也可以在顶栏快速切换。</p>
+                    </div>
+                    <div class="theme-options">
+                        <label>
+                            <span class="theme-preview" aria-hidden="true"><span>Aa</span></span>
+                            <input type="radio" name="theme" value="light">简洁
+                        </label>
+                        <label>
+                            <span class="theme-preview warm" aria-hidden="true"><span>Aa</span></span>
+                            <input type="radio" name="theme" value="paper">暖纸
+                        </label>
+                    </div>
+                </section>
             </div>
             <div class="dialog-actions">
                 <button type="button" class="ghost" data-close="settings-dialog">取消</button>
@@ -355,10 +401,11 @@
             </div>
         </form>
     </dialog>
-    <dialog id="style-dialog">
+    <dialog id="style-dialog" aria-labelledby="style-heading">
         <form id="style-form" class="settings-form">
             <div class="dialog-header">
-                <h2>项目风格</h2>
+                <span class="dialog-mark" data-icon="palette"></span>
+                <h2 id="style-heading">项目风格</h2>
                 <button type="button" class="icon" data-close="style-dialog" aria-label="关闭"><span data-icon="close"></span></button>
             </div>
             <div class="field">
@@ -373,6 +420,7 @@
     </dialog>
     <dialog id="trash-dialog" aria-labelledby="trash-heading">
         <div class="dialog-header">
+            <span class="dialog-mark" data-icon="trash"></span>
             <h2 id="trash-heading">回收站</h2>
             <button class="icon" data-close="trash-dialog" aria-label="关闭"><span data-icon="close"></span></button>
         </div>
@@ -390,9 +438,26 @@
             <button id="trash-delete-selected" type="button" class="ghost danger" disabled>永久删除所选</button>
         </div>
         <div id="trash-list"></div>
+        <div id="trash-empty" class="dialog-empty" hidden>
+            <svg viewBox="0 0 124 102" width="116" aria-hidden="true">
+                <ellipse cx="62" cy="93" rx="43" ry="5" fill="var(--accent-soft)"/>
+                <g transform="rotate(-12 36 42)">
+                    <rect x="36" y="24" width="38" height="44" rx="4" fill="var(--surface)" stroke="var(--accent-line)" stroke-width="2"/>
+                    <path d="M44 32h20m-20 7h15" stroke="var(--accent-line)" stroke-width="3" stroke-linecap="round"/>
+                </g>
+                <path d="M32 46h60l-6 39q-1 7-8 7H46q-7 0-8-7Z" fill="var(--accent-line)"/>
+                <path d="M50 58l2 21m10-21v21m12-21-2 21" stroke="var(--surface)" stroke-width="4" stroke-linecap="round"/>
+                <path d="M31 46h62" stroke="var(--accent)" stroke-width="6" stroke-linecap="round"/>
+                <path d="M55 11h18q3-10 10-6l7 4 15 1q5 1 4 8H51q-1-6 4-7" transform="rotate(22 53 12)" fill="var(--accent)" opacity=".7"/>
+                <path d="M17 29q0 10 10 11-10 0-10 11 0-10-10-11 10 0 10-11M107 48q0 7 7 8-7 0-7 8 0-7-7-8 7 0 7-8" fill="var(--accent)"/>
+            </svg>
+            <h3 id="trash-empty-title"></h3>
+            <p class="muted">移入回收站的内容会在这里暂存。</p>
+        </div>
     </dialog>
     <dialog id="trash-contents-dialog" aria-labelledby="trash-contents-title">
         <div class="dialog-header">
+            <span class="dialog-mark" data-icon="deck"></span>
             <h2 id="trash-contents-title"></h2>
             <button type="button" class="icon" data-close="trash-contents-dialog" aria-label="关闭内容预览"><span data-icon="close"></span></button>
         </div>
@@ -401,6 +466,7 @@
     </dialog>
     <dialog id="trash-image-dialog" aria-labelledby="trash-image-title">
         <div class="dialog-header">
+            <span class="dialog-mark" data-icon="image"></span>
             <h2 id="trash-image-title"></h2>
             <button type="button" class="icon" data-close="trash-image-dialog" aria-label="关闭预览"><span data-icon="close"></span></button>
         </div>
@@ -410,6 +476,7 @@
     <dialog id="trash-candidate-dialog" aria-labelledby="trash-candidate-title">
         <form id="trash-candidate-form" class="settings-form">
             <div class="dialog-header">
+                <span class="dialog-mark" data-icon="restore"></span>
                 <h2 id="trash-candidate-title">恢复候选图</h2>
                 <button type="button" class="icon" data-close="trash-candidate-dialog" aria-label="关闭恢复设置"><span data-icon="close"></span></button>
             </div>
@@ -430,6 +497,7 @@
     </dialog>
     <dialog id="statistics-dialog" aria-labelledby="statistics-heading">
         <div class="dialog-header">
+            <span class="dialog-mark" data-icon="chart"></span>
             <h2 id="statistics-heading">项目统计</h2>
             <button type="button" class="icon" data-close="statistics-dialog" aria-label="关闭项目统计"><span data-icon="close"></span></button>
         </div>
@@ -452,6 +520,7 @@
     </dialog>
     <dialog id="history-dialog" aria-labelledby="history-heading">
         <div class="dialog-header">
+            <span class="dialog-mark" data-icon="restore"></span>
             <h2 id="history-heading">版本管理</h2>
             <button type="button" class="icon" data-close="history-dialog" aria-label="关闭版本管理"><span data-icon="close"></span></button>
         </div>
@@ -479,50 +548,73 @@
             <button id="history-more" type="button" class="ghost" hidden>加载更早版本</button>
         </div>
     </dialog>
-    <dialog id="name-dialog">
+    <dialog id="name-dialog" aria-labelledby="name-heading">
         <form id="name-form">
             <div class="dialog-header">
-                <h2 id="name-heading"></h2>
+                <span id="name-mark" class="dialog-mark" data-icon="plus"></span>
+                <div>
+                    <h2 id="name-heading"></h2>
+                    <p id="name-hint" class="muted"></p>
+                </div>
                 <button type="button" class="icon" data-close="name-dialog" aria-label="关闭"><span data-icon="close"></span></button>
             </div>
             <div class="field">
-                <label for="name-input">名称</label>
-                <input id="name-input" maxlength="100" required>
+                <label for="name-input" id="name-label">名称</label>
+                <input autofocus id="name-input" maxlength="100" required>
             </div>
             <div class="dialog-actions">
                 <button type="button" class="ghost" data-close="name-dialog">取消</button>
-                <button type="submit" class="primary">保存</button>
+                <button type="submit" class="primary" id="name-submit">保存</button>
             </div>
         </form>
     </dialog>
-    <dialog id="exports-dialog">
+    <dialog id="exports-dialog" aria-labelledby="exports-heading">
         <div class="dialog-header">
-            <h2>导出</h2>
+            <span class="dialog-mark" data-icon="download"></span>
+            <h2 id="exports-heading">导出与统计</h2>
             <button class="icon" data-close="exports-dialog" aria-label="关闭"><span data-icon="close"></span></button>
         </div>
         <div class="export-actions">
-            <button id="export-pptx" class="export-option"><span data-icon="slides"></span><strong>PPTX</strong><small>可在 PowerPoint 中编辑页序</small></button>
-            <button id="export-pdf" class="export-option"><span data-icon="file"></span><strong>PDF</strong><small>适合分享和打印</small></button>
+            <button id="export-pptx" class="export-option">
+                <span data-icon="slides"></span>
+                <strong>PowerPoint</strong>
+                <small>PPTX · 可调整页序</small>
+            </button>
+            <button id="export-pdf" class="export-option">
+                <span data-icon="file"></span>
+                <strong>PDF</strong>
+                <small>适合分享和打印</small>
+            </button>
+            <a id="export-workbook" class="export-option" download>
+                <span data-icon="sheet"></span>
+                <strong>Excel 文稿</strong>
+                <small>下载页面文字与风格</small>
+            </a>
+            <button id="statistics-button" class="export-option" type="button" aria-haspopup="dialog">
+                <span data-icon="chart"></span>
+                <strong>项目统计</strong>
+                <small>查看用量与下载报表</small>
+            </button>
         </div>
-        <a id="export-workbook" class="ghost-link" download><span data-icon="download"></span>下载 Excel 文稿（页面文字）</a>
-        <button id="statistics-button" class="ghost" type="button" aria-haspopup="dialog"><span data-icon="file"></span>项目统计</button>
         <h3 class="subheading">导出记录</h3>
         <div id="export-list"></div>
-        <h3 class="subheading">候选图</h3>
-        <button id="discard-candidates" type="button" class="ghost" disabled>
-            <span data-icon="trash"></span><span>保留采用图，其余移入回收站</span>
-        </button>
+        <div class="dialog-actions">
+            <button id="discard-candidates" type="button" class="ghost danger" disabled>
+                <span data-icon="trash"></span><span>保留采用图，其余移入回收站</span>
+            </button>
+        </div>
     </dialog>
     <dialog id="batch-dialog" aria-labelledby="batch-title">
         <form id="batch-form" class="settings-form">
             <div class="dialog-header">
+                <span class="dialog-mark" data-icon="sparkle"></span>
                 <h2 id="batch-title">为所有页面生成图片</h2>
                 <button type="button" class="icon" data-close="batch-dialog" aria-label="关闭"><span data-icon="close"></span></button>
             </div>
             <div class="batch-count">
                 <span>每页生成</span>
                 <div id="batch-count" class="count-picker" role="group" aria-label="每页生成张数"></div>
-                <span>张候选图</span>
+                <span>候选图</span>
             </div>
             <p id="batch-summary" class="batch-summary"></p>
             <div id="batch-notes" class="batch-notes"></div>
@@ -532,9 +624,9 @@
             </div>
         </form>
     </dialog>
-    <div id="toast" role="status" hidden></div>
     <dialog id="cloud-account-dialog" aria-labelledby="cloud-account-title">
         <div class="dialog-header">
+            <span class="dialog-mark" data-icon="user"></span>
             <h2 id="cloud-account-title">云端账号</h2>
             <button type="button" class="icon" data-close="cloud-account-dialog" aria-label="关闭云端账号"><span data-icon="close"></span></button>
         </div>
@@ -546,6 +638,7 @@
     </dialog>
     <dialog id="cloud-dialog" aria-labelledby="cloud-title">
         <div class="dialog-header">
+            <span class="dialog-mark" data-icon="cloud"></span>
             <h2 id="cloud-title">云端图库</h2>
             <button type="button" class="icon" data-close="cloud-dialog" aria-label="关闭云端图库"><span data-icon="close"></span></button>
         </div>
@@ -568,6 +661,7 @@
     <dialog id="cloud-upload-dialog" aria-labelledby="cloud-upload-title">
         <form id="cloud-upload-form" class="settings-form">
             <div class="dialog-header">
+                <span class="dialog-mark" data-icon="upload"></span>
                 <h2 id="cloud-upload-title">上传参考图</h2>
                 <button type="button" class="icon" data-close="cloud-upload-dialog" aria-label="关闭上传"><span data-icon="close"></span></button>
             </div>
@@ -592,9 +686,10 @@
             </div>
         </form>
     </dialog>
-    <dialog id="members-dialog">
+    <dialog id="members-dialog" aria-labelledby="members-heading">
         <div class="dialog-header">
-            <h2>邀请协作</h2>
+            <span class="dialog-mark" data-icon="invite"></span>
+            <h2 id="members-heading">邀请协作</h2>
             <button type="button" class="icon" data-close="members-dialog" aria-label="关闭"><span data-icon="close"></span></button>
         </div>
         <form id="invite-form" class="settings-form">
@@ -623,5 +718,20 @@
             <div class="account-actions"><button type="submit" class="primary">保存权限</button></div>
         </form>
     </dialog>
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <form method="dialog" class="settings-form">
+            <div class="dialog-header">
+                <span class="dialog-mark" data-icon="trash"></span>
+                <h2 id="confirm-title"></h2>
+                <button class="icon" type="button" data-close="confirm-dialog" aria-label="关闭"><span data-icon="close"></span></button>
+            </div>
+            <p id="confirm-message"></p>
+            <div class="dialog-actions">
+                <button type="submit" value="cancel" class="ghost" autofocus>取消</button>
+                <button type="submit" value="accept" id="confirm-accept" class="primary"></button>
+            </div>
+        </form>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
 </body>
 </html>

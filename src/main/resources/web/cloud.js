@@ -86,7 +86,7 @@ function showCloudLoginError(message) {
     $("cloud-sign-in-status").textContent = message;
     $("cloud-account-status").textContent = message;
     if (!cloudAccountDialog.open && !cloudDialog.open) {
-        toast(message);
+        toast(message, "error");
     }
 }
 
@@ -266,34 +266,37 @@ function cloudGalleryCard(item) {
 }
 
 async function importCloudImage(path, save) {
-    save.disabled = true;
+    setPending(save, true);
     try {
         await api(path + "/import", "POST", {});
+        save.removeAttribute("aria-busy");
         save.querySelector(".label").textContent = "已保存到本地";
         toast("图片已保存到本地素材库。");
         if (state.library.open) {
             void loadLibrary().catch((error) => {
-                toast(error.message);
+                toast(error.message, "error");
             });
         }
     } catch (error) {
-        save.disabled = false;
-        toast(error.message);
+        setPending(save, false);
+        toast(error.message, "error");
     }
 }
 
 async function removeCloudImage(path, name, remove) {
-    if (!window.confirm("从云端图库撤回「" + name + "」？已保存到本地的图片仍可使用。")) {
+    const message = "撤回「" + name + "」后，其他人将无法在云端图库浏览它。已保存的本地图片仍可使用。";
+    if (!await confirmAction("撤回云端分享？", message, "撤回分享")) {
         return;
     }
-    remove.disabled = true;
+    setPending(remove, true);
     try {
         await api(path, "DELETE");
         toast("图片已从云端图库撤回。");
         await loadCloudGallery();
     } catch (error) {
-        remove.disabled = false;
-        toast(error.message);
+        toast(error.message, "error");
+    } finally {
+        setPending(remove, false);
     }
 }
 
@@ -358,6 +361,7 @@ async function publishCloudImage(event) {
     for (const control of controls) {
         control.disabled = true;
     }
+    $("cloud-publish").setAttribute("aria-busy", "true");
     showCloudUploadStatus("正在上传图片…");
     try {
         if (cloudUploadNode === null) {
@@ -377,6 +381,7 @@ async function publishCloudImage(event) {
     } catch (error) {
         showCloudUploadStatus(error.message);
     } finally {
+        $("cloud-publish").removeAttribute("aria-busy");
         for (const control of controls) {
             control.disabled = false;
         }

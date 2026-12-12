@@ -49,6 +49,15 @@ function element(tag, text, style) {
 }
 
 const icons = {
+    key: "M14 13a5.5 5.5 0 1 0-3-3L3 18v3h4v-3h3v-2l4-3ZM17 7h.01",
+    layers: "M3 7l9-4 9 4-9 4-9-4ZM3 12l9 4 9-4M3 17l9 4 9-4",
+    eye: "M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+    eyeOff: "M3 3l18 18M9 5q7-2 13 7l-3 4M5 8l-3 4q6 9 13 7m-6-9a3 3 0 0 0 5 5",
+    chart: "M4 3v17h17M9 15v-4m5 4V5m5 10V8",
+    sheet: "M3 4h18v16H3ZM3 9h18M3 14h18M10 9v11",
+    success: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7.5 12l3 3 6-6",
+    error: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9l6 6M15 9l-6 6",
+    warning: "M10 4a2.3 2.3 0 0 1 4 0l8 14a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3ZM12 9v4m0 4h.01",
     settings: "M3 7h7m4 0h7M3 17h11m4 0h3M10 4v6m4 4v6",
     branch: "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9",
     deck: "M3 4h18v12H3zM8 20h8M12 16v4",
@@ -166,30 +175,74 @@ async function api(path, method = "GET", data) {
     return result;
 }
 
-function toast(message) {
+function showError(error) {
+    toast(error.message, "error");
+}
+
+function toast(message, type = "success") {
     clearTimeout(toastTimer);
-    const container = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
-    container.append($("toast"));
-    $("toast").textContent = message;
-    $("toast").hidden = false;
+    const focusedDialog = document.activeElement?.closest("dialog[open]");
+    const container = focusedDialog ?? document.querySelector("dialog[open]") ?? document.body;
+    const notice = $("toast");
+    container.append(notice);
+    notice.dataset.type = type;
+    notice.replaceChildren(icon(type), element("span", message));
+    notice.hidden = false;
     toastTimer = setTimeout(() => {
-        $("toast").hidden = true;
+        notice.hidden = true;
     }, 4800);
 }
 
-async function act(action) {
+// 等待确认期间，原弹窗留在下层，取消后由浏览器还原焦点。
+function confirmAction(title, message, label, tone = "danger") {
+    const dialog = $("confirm-dialog");
+    if (dialog.open) {
+        return Promise.resolve(false);
+    }
+    let symbol = "trash";
+    if (tone === "restore") {
+        symbol = "restore";
+    } else if (tone === "danger") {
+        symbol = "warning";
+    }
+    dialog.querySelector(".dialog-mark").replaceChildren(icon(symbol));
+    dialog.dataset.tone = tone;
+    $("confirm-title").textContent = title;
+    $("confirm-message").textContent = message;
+    $("confirm-accept").textContent = label;
+    const currentRoute = location.hash;
+    dialog.returnValue = "";
+    return new Promise((resolve) => {
+        dialog.addEventListener("close", () => {
+            resolve(dialog.returnValue === "accept" && currentRoute === location.hash);
+        }, { once: true });
+        dialog.showModal();
+    });
+}
+
+function setPending(control, pending) {
+    if (control) {
+        control.disabled = pending;
+        control.setAttribute("aria-busy", String(pending));
+    }
+}
+
+async function act(action, control) {
     if (state.busy) {
         return;
     }
     state.busy = true;
+    setPending(control, true);
     try {
         await action();
         await refresh(true);
     } catch (error) {
-        toast(error.message);
-        // 例如页面要求已在别处更新（409），刷新后用户可以直接重新提交
-        await refresh(true).catch(() => {});
+        toast(error.message, "error");
+        await refresh(true).catch(() => {
+            // 保留原操作的错误提示。
+        });
     } finally {
+        setPending(control, false);
         state.busy = false;
     }
 }
@@ -293,19 +346,18 @@ function setProjectView(list) {
     $("list-view").setAttribute("aria-pressed", String(list));
 }
 
-function deleteDeck(deck) {
-    if (!window.confirm("将项目「" + deck.title + "」移入回收站？页面、图片和导出记录会一并保留到期。")) {
+async function deleteDeck(deck) {
+    const message = "「" + deck.title + "」的页面、图片和导出记录会一起移入回收站，保留期内可以恢复。";
+    if (!await confirmAction("将项目移入回收站？", message, "移入回收站", "trash")) {
         return;
     }
-    void (async () => {
-        try {
-            await api("/decks/" + deck.id, "DELETE");
-            toast("已将「" + deck.title + "」移入回收站");
-        } catch (error) {
-            toast(error.message);
-        }
-        await loadHome().catch((error) => toast(error.message));
-    })();
+    try {
+        await api("/decks/" + deck.id, "DELETE");
+        toast("已将「" + deck.title + "」移入回收站");
+        await loadHome();
+    } catch (error) {
+        toast(error.message, "error");
+    }
 }
 
 function showView(name) {
@@ -328,7 +380,7 @@ function route() {
     if (match) {
         showView("deck");
         openDeck(Number(match[1])).catch((error) => {
-            toast(error.message);
+            toast(error.message, "error");
             location.hash = "#/";
         });
         return;
@@ -336,7 +388,7 @@ function route() {
     showView("home");
     clearDeckState();
     document.title = "SlideBranch · 演示稿工作台";
-    void loadHome().catch((error) => toast(error.message));
+    void loadHome().catch(showError);
 }
 
 function clearDeckState() {
@@ -412,7 +464,12 @@ async function refresh(force = false) {
     }
 }
 
-function askName(heading, value, action) {
+function askName({ heading, label, hint, submit, symbol }, value, action) {
+    $("name-mark").replaceChildren(icon(symbol));
+    $("name-label").textContent = label;
+    $("name-hint").textContent = hint;
+    $("name-submit").textContent = submit;
+    $("name-input").placeholder = "输入" + label;
     nameAction = action;
     $("name-heading").textContent = heading;
     $("name-input").value = value;
@@ -421,7 +478,13 @@ function askName(heading, value, action) {
 }
 
 function createDeck() {
-    askName("新建演示稿", "", async (title) => {
+    askName({
+        heading: "新建项目",
+        label: "项目名称",
+        hint: "从一份空白演示稿开始。",
+        submit: "创建项目",
+        symbol: "plus"
+    }, "", async (title) => {
         const result = await api("/decks", "POST", { title });
         location.hash = "#/deck/" + result.id;
     });
@@ -526,7 +589,7 @@ function setLibraryOpen(open) {
     $("workspace").classList.toggle("library-open", open);
     $("library-button").setAttribute("aria-pressed", String(open));
     if (open) {
-        void loadLibrary().catch((error) => toast(error.message));
+        void loadLibrary().catch(showError);
     }
 }
 
@@ -543,7 +606,7 @@ function renderLibrary() {
     for (const tag of ["", ...tags]) {
         const chip = button(tag || "全部", () => {
             state.library.tag = tag;
-            void loadLibrary().catch((error) => toast(error.message));
+            void loadLibrary().catch(showError);
         }, "chip");
         chip.setAttribute("aria-pressed", String(state.library.tag === tag));
         filter.append(chip);
@@ -657,7 +720,7 @@ function saveText() {
 }
 
 function selectSlide(slide) {
-    void saveText().catch((error) => toast(error.message));
+    void saveText().catch(showError);
     state.slide = slide.id;
     state.node = defaultNode(slide);
     render();
@@ -856,9 +919,12 @@ function renderStage(slide, index, count, viewed) {
     const up = button("上移", () => act(() => api(path + "/move", "POST", { direction: "up" })), "ghost", index === 0, "up");
     const down = button("下移", () => act(() => api(path + "/move", "POST", { direction: "down" })), "ghost", index === count - 1, "down");
     const insert = button("在后面新建页", () => addSlide(slide.id), "ghost", false, "insert");
-    const remove = button("删除", () => {
-        if (window.confirm("将第 " + (index + 1) + " 页和其中的图片移入回收站？")) {
-            void act(() => api(path, "DELETE"));
+    const remove = button("删除", async () => {
+        const message = "第 " + (index + 1) + " 页和其中的图片将一起移入回收站，保留期内可以恢复。";
+        if (await confirmAction("移除这一页？", message, "移入回收站", "trash")) {
+            await act(async () => {
+                await api(path, "DELETE");
+            });
         }
     }, "ghost danger", false, "trash");
     for (const item of [up, down, insert, remove]) {
@@ -958,7 +1024,7 @@ function renderEditor(editor, slide, viewed) {
         event.preventDefault();
         const instruction = prompt.value.trim();
         if (!instruction) {
-            toast("写下要修改的内容");
+            toast("写下要修改的内容", "warning");
             prompt.focus();
             return;
         }
@@ -1100,14 +1166,98 @@ applyTheme(document.documentElement.dataset.theme in themes ? document.documentE
 $("theme-button").onclick = () => {
     applyTheme(document.documentElement.dataset.theme === "paper" ? "light" : "paper", true);
 };
+const settingsNav = document.querySelector(".settings-nav");
+const settingsTabs = Array.from(settingsNav.querySelectorAll("[role=tab]"));
+const compactSettings = window.matchMedia("(max-width: 700px)");
+function updateSettingsOrientation() {
+    let orientation = "vertical";
+    if (compactSettings.matches) {
+        orientation = "horizontal";
+    }
+    settingsNav.setAttribute("aria-orientation", orientation);
+}
+compactSettings.addEventListener("change", updateSettingsOrientation);
+updateSettingsOrientation();
+const sizeOptions = document.querySelectorAll(".size-options button");
+
+function selectSettingsTab(selected) {
+    for (const tab of settingsTabs) {
+        const active = tab === selected;
+        tab.setAttribute("aria-selected", String(active));
+        $(tab.getAttribute("aria-controls")).hidden = !active;
+        tab.tabIndex = -1;
+        if (active) {
+            tab.tabIndex = 0;
+        }
+    }
+}
+
+for (const [index, tab] of settingsTabs.entries()) {
+    tab.onclick = () => {
+        selectSettingsTab(tab);
+    };
+    tab.onkeydown = (event) => {
+        const count = settingsTabs.length;
+        const next = {
+            ArrowUp: (index + count - 1) % count,
+            ArrowLeft: (index + count - 1) % count,
+            ArrowDown: (index + 1) % count,
+            ArrowRight: (index + 1) % count,
+            Home: 0,
+            End: count - 1
+        }[event.key];
+        if (next !== undefined) {
+            event.preventDefault();
+            selectSettingsTab(settingsTabs[next]);
+            settingsTabs[next].focus();
+        }
+    };
+}
+
+function updateSizeOptions() {
+    for (const option of sizeOptions) {
+        option.setAttribute("aria-pressed", String($("settings-size").value === option.dataset.size));
+    }
+}
+
+for (const option of sizeOptions) {
+    option.onclick = () => {
+        $("settings-size").value = option.dataset.size;
+        updateSizeOptions();
+    };
+}
+$("settings-size").oninput = updateSizeOptions;
+
+function revealKey(visible) {
+    const control = $("reveal-key");
+    control.setAttribute("aria-pressed", String(visible));
+    if (visible) {
+        $("settings-key").type = "text";
+        control.title = "隐藏输入的密钥";
+        control.replaceChildren(icon("eyeOff"));
+    } else {
+        $("settings-key").type = "password";
+        control.title = "显示输入的密钥";
+        control.replaceChildren(icon("eye"));
+    }
+}
+$("reveal-key").onclick = () => {
+    revealKey($("settings-key").type === "password");
+};
+
 const openSettings = async () => {
     try {
         const settings = await api("/settings");
         $("settings-form").reset();
+        selectSettingsTab($("service-tab"));
+        $("settings-form").elements.theme.value = document.documentElement.dataset.theme;
+        revealKey(false);
+        $("reveal-key").disabled = false;
         $("settings-key").disabled = false;
-        $("settings-model").value = settings.model;
-        $("settings-size").value = settings.size;
-        $("settings-concurrency").value = settings.generationConcurrency;
+        $("settings-model").defaultValue = settings.model;
+        $("settings-size").defaultValue = settings.size;
+        updateSizeOptions();
+        $("settings-concurrency").defaultValue = settings.generationConcurrency;
         $("settings-remove-row").hidden = !settings.savedKey;
         let hint = "输入密钥后，将使用当前 Windows 账户加密保存。";
         if (settings.savedKey) {
@@ -1121,7 +1271,7 @@ const openSettings = async () => {
         $("settings-key-state").textContent = hint;
         $("settings-dialog").showModal();
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
     }
 };
 $("settings-button").onclick = openSettings;
@@ -1146,14 +1296,36 @@ templates.addEventListener("keydown", (event) => {
     }
 });
 $("settings-remove").onchange = () => {
+    revealKey(false);
+    $("reveal-key").disabled = $("settings-remove").checked;
     $("settings-key").disabled = $("settings-remove").checked;
     $("settings-key").value = "";
 };
 $("settings-dialog").onclose = () => {
     $("settings-key").value = "";
+    revealKey(false);
 };
+// 先打开含错误字段的选项卡，再让浏览器显示校验提示。
+$("settings-form").noValidate = true;
 $("settings-form").onsubmit = (event) => {
     event.preventDefault();
+    const invalid = event.currentTarget.querySelector("input:invalid");
+    if (invalid) {
+        const panel = invalid.closest("[role=tabpanel]");
+        selectSettingsTab($(panel.getAttribute("aria-labelledby")));
+        invalid.reportValidity();
+        return;
+    }
+    const theme = event.currentTarget.elements.theme.value;
+    const serviceChanged = ["settings-key", "settings-model", "settings-size", "settings-concurrency"].some((id) => {
+        return $(id).value !== $(id).defaultValue;
+    });
+    if (!serviceChanged && !$("settings-remove").checked) {
+        applyTheme(theme, true);
+        $("settings-dialog").close();
+        toast("工作台设置已保存");
+        return;
+    }
     void act(async () => {
         const result = await api("/settings", "POST", {
             key: $("settings-key").value,
@@ -1163,9 +1335,10 @@ $("settings-form").onsubmit = (event) => {
             removeKey: $("settings-remove").checked
         });
         updateMode(result);
+        applyTheme(theme, true);
         $("settings-dialog").close();
-        toast("绘图设置已保存");
-    });
+        toast("工作台设置已保存");
+    }, event.submitter);
 };
 $("home-new").onclick = createDeck;
 $("text-form").oninput = () => {
@@ -1174,14 +1347,14 @@ $("text-form").oninput = () => {
 // 页面文字在离开输入区时自动保存
 $("text-form").addEventListener("focusout", (event) => {
     if (!event.currentTarget.contains(event.relatedTarget)) {
-        void saveText().catch((error) => toast(error.message));
+        void saveText().catch(showError);
     }
 });
 $("text-form").onsubmit = (event) => {
     event.preventDefault();
     const text = readText();
     if (!text.content.trim() && !text.required_text.trim()) {
-        toast("先写下这页的内容");
+        toast("先写下这页的内容", "warning");
         $("text-content").focus();
         return;
     }
@@ -1216,7 +1389,8 @@ $("style-form").onsubmit = (event) => {
     void act(async () => {
         await api("/decks/" + state.deck + "/style", "POST", { style: $("deck-style").value });
         $("style-dialog").close();
-    });
+        toast("项目风格已保存");
+    }, event.submitter);
 };
 $("library-button").onclick = () => setLibraryOpen(!state.library.open);
 $("library-close").onclick = () => setLibraryOpen(false);
@@ -1246,7 +1420,7 @@ $("library-upload").onsubmit = (event) => {
         return;
     }
     if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
-        toast("最多 20 个标签，每个标签不超过 40 个字符");
+        toast("最多 20 个标签，每个标签不超过 40 个字符", "warning");
         return;
     }
     const params = new URLSearchParams({ name: $("library-name").value.trim() });
@@ -1266,13 +1440,13 @@ $("library-search").oninput = () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
         state.library.query = $("library-search").value.trim();
-        void loadLibrary().catch((error) => toast(error.message));
+        void loadLibrary().catch(showError);
     }, 250);
 };
 $("add-slide").onclick = () => addSlide();
 window.addEventListener("hashchange", () => {
     if ($("text-form").dataset.slide) {
-        void saveText().catch((error) => toast(error.message));
+        void saveText().catch(showError);
     }
     route();
 });
@@ -1283,7 +1457,7 @@ $("name-form").onsubmit = (event) => {
     void act(async () => {
         await action(title);
         $("name-dialog").close();
-    });
+    }, event.submitter);
 };
 $("exports-button").onclick = () => {
     $("export-workbook").hidden = !state.data?.slides.length;
@@ -1291,7 +1465,12 @@ $("exports-button").onclick = () => {
     $("exports-dialog").showModal();
 };
 for (const format of ["pptx", "pdf"]) {
-    $("export-" + format).onclick = () => act(() => api("/decks/" + state.deck + "/exports", "POST", { format }));
+    const control = $("export-" + format);
+    control.onclick = () => {
+        void act(async () => {
+            await api("/decks/" + state.deck + "/exports", "POST", { format });
+        }, control);
+    };
 }
 for (const item of document.querySelectorAll("[data-close]")) {
     item.onclick = () => $(item.dataset.close).close();
@@ -1453,7 +1632,7 @@ $("generate-all").onclick = () => {
     if (!state.data || state.data.slides.length === 0) {
         return;
     }
-    void saveText().catch((error) => toast(error.message));
+    void saveText().catch(showError);
     countPicker($("batch-count"), () => state.batchCount, (value) => {
         state.batchCount = value;
         storeCount("slidebranch-batch-count", value);
@@ -1467,13 +1646,13 @@ $("batch-form").onsubmit = (event) => {
     event.preventDefault();
     const deck = state.deck;
     const count = state.batchCount;
-    $("batch-dialog").close();
     void act(async () => {
         await saveText();
         const result = await api("/decks/" + deck + "/generate", "POST", { count });
         state.batch = { deck, jobs: result.jobs };
         watchJobs(result.jobs);
-    });
+        $("batch-dialog").close();
+    }, event.submitter);
 };
 
 // ---------- 导入文稿 ----------
@@ -1504,7 +1683,7 @@ $("import-file").onchange = async () => {
         location.hash = "#/deck/" + result.id;
         toast("已导入 " + (input.slides?.length ?? 0) + " 页，可以点「全部生成」一次出图");
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
     }
 };
 

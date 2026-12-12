@@ -43,7 +43,7 @@ async function joinInvitation() {
         } else if (error.status === 404 && incomingInvitation() === token) {
             location.hash = "#/";
         }
-        toast(error.message);
+        toast(error.message, "error");
     } finally {
         joiningInvitation = false;
     }
@@ -77,7 +77,7 @@ async function changeMember(deck, email, permission) {
         await Promise.all([readMembers(deck), readInvitation(deck)]);
         $("member-email").value = "";
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
     }
 }
 
@@ -103,13 +103,19 @@ async function showMembers(deck) {
 
 $("members-button").onclick = () => {
     if (state.deck !== null) {
-        void showMembers(state.deck).catch((error) => toast(error.message));
+        void showMembers(state.deck).catch(showError);
     }
 };
 
-$("members-form").onsubmit = (event) => {
+$("members-form").onsubmit = async (event) => {
     event.preventDefault();
-    void changeMember(Number(memberDialog.dataset.deck), $("member-email").value.trim(), $("member-permission").value);
+    const control = event.submitter;
+    setPending(control, true);
+    try {
+        await changeMember(Number(memberDialog.dataset.deck), $("member-email").value.trim(), $("member-permission").value);
+    } finally {
+        setPending(control, false);
+    }
 };
 
 function renderInvitation(info) {
@@ -148,7 +154,7 @@ $("invite-form").onsubmit = async (event) => {
     const deck = Number(memberDialog.dataset.deck);
     const update = ++invitationUpdate;
     const button = $("invite-generate");
-    button.disabled = true;
+    setPending(button, true);
     $("invite-status").textContent = "正在开启局域网共享…";
     try {
         const info = await api("/decks/" + deck + "/invitation", "POST", { permission: $("invite-permission").value });
@@ -156,13 +162,14 @@ $("invite-form").onsubmit = async (event) => {
             renderInvitation({ ...info, active: true });
             $("members-form").hidden = false;
             $("invite-url").select();
-            void refresh(true).catch((error) => toast(error.message));
+            void refresh(true).catch(showError);
         }
     } catch (error) {
         if (update === invitationUpdate) {
             $("invite-status").textContent = error.message;
         }
     } finally {
+        setPending(button, false);
         button.disabled = !cloudStatus.lan_login_available;
     }
 };
@@ -191,7 +198,7 @@ $("invite-revoke").onclick = async () => {
             renderInvitation({ active: false });
         }
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
     }
 };
 
@@ -213,7 +220,7 @@ document.addEventListener("slidebranch-cloud-session", () => {
             if (cloudAccountDialog.open) {
                 cloudAccountDialog.close();
             }
-            void showMembers(deck).catch((error) => toast(error.message));
+            void showMembers(deck).catch(showError);
         }
         return;
     }
@@ -226,7 +233,7 @@ document.addEventListener("slidebranch-cloud-session", () => {
         return;
     }
     if (state.deck === null) {
-        void loadHome().catch((error) => toast(error.message));
+        void loadHome().catch(showError);
     }
 });
 

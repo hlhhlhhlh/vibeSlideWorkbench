@@ -7,6 +7,7 @@ const historyEditor = $("history-editor");
 const historyFrom = $("history-from");
 const historyUntil = $("history-until");
 const historyMore = $("history-more");
+const historySubmit = $("history-filters").querySelector("button[type=submit]");
 const historyDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long" });
 const historyTime = new Intl.DateTimeFormat("zh-CN", { timeStyle: "medium", hour12: false });
 let historyContext;
@@ -53,7 +54,8 @@ async function loadProjectTimeline(context, append = false) {
     if (append && (context.loading || !context.before)) return;
     const request = ++context.request;
     context.loading = true;
-    historyMore.disabled = true;
+    setPending(historyMore, true);
+    setPending(historySubmit, true);
     if (!append) {
         context.before = null;
         context.day = null;
@@ -76,7 +78,8 @@ async function loadProjectTimeline(context, append = false) {
     } finally {
         if (currentTimelineRequest(context, request)) {
             context.loading = false;
-            historyMore.disabled = false;
+            setPending(historyMore, false);
+            setPending(historySubmit, false);
         }
     }
 }
@@ -115,16 +118,16 @@ async function flushHistoryEdits(deck) {
 }
 
 async function visitHistoryVersion(deck, version, control) {
-    control.disabled = true;
+    setPending(control, true);
     try {
         await flushHistoryEdits(deck);
         if (!historyDialog.open || !control.isConnected) return;
         historyDialog.close();
         location.hash = "#/deck/" + deck + "/compare/" + version;
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
     } finally {
-        control.disabled = false;
+        setPending(control, false);
     }
 }
 
@@ -159,7 +162,13 @@ historyMore.onclick = () => void loadProjectTimeline(historyContext, true);
 $("history-save").onclick = () => {
     if (!state.data || !canEditProject()) return;
     const deck = state.deck;
-    askName("保存项目版本", "", async (name) => {
+    askName({
+        heading: "保存版本",
+        label: "版本名称",
+        hint: "记录当前稿，稍后可在版本管理中对比或恢复。",
+        submit: "保存版本",
+        symbol: "save"
+    }, "", async (name) => {
         await flushHistoryEdits(deck);
         await api(versionPath(deck), "POST", { name });
         $("name-dialog").addEventListener("close", () => toast("已保存版本「" + name.trim() + "」"), { once: true });
@@ -168,20 +177,29 @@ $("history-save").onclick = () => {
 
 function copyProjectVersion(deck, version) {
     const suggested = (version.deck_title + " · " + version.name).slice(0, 100);
-    askName("从历史版本创建副本", suggested, async (title) => {
+    askName({
+        heading: "创建可编辑副本",
+        label: "项目名称",
+        hint: "副本将作为独立项目出现在工作台。",
+        submit: "创建副本",
+        symbol: "layers"
+    }, suggested, async (title) => {
         const result = await api(versionPath(deck, version.id) + "/copy", "POST", { title });
         location.hash = "#/deck/" + result.id;
     });
 }
 
 async function deleteProjectVersion(deck, version, control) {
-    if (!window.confirm("删除版本「" + version.name + "」？此操作无法撤销。")) return;
+    const message = "「" + version.name + "」将被永久删除。当前稿不受影响，此操作无法撤销。";
+    if (!await confirmAction("永久删除这个版本？", message, "永久删除")) {
+        return;
+    }
     control.disabled = true;
     try {
         await api(versionPath(deck, version.id), "DELETE");
         location.hash = "#/deck/" + deck;
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
     } finally {
         control.disabled = false;
     }
