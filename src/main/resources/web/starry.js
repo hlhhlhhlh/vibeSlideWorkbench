@@ -164,7 +164,37 @@
     // Retain the vector fallback on browsers that can't decode the illustration.
     const art = new Image();
     art.onload = () => journey.classList.add("illustrated");
-art.src = "/star-cloak.png";
+    // Preserve the native button and its accessible name, replacing only the ornament.
+    document.querySelectorAll("#home-new > .peek-cat, #import-deck > .peek-cat").forEach(cat => {
+        const charm = document.createElement("i");
+        charm.className = "story-charm";
+        charm.setAttribute("aria-hidden", "true");
+        cat.replaceWith(charm);
+    });
+    const capeStage = document.querySelector(".home-head .ai-steps");
+    if (capeStage && !capeStage.querySelector(".cape-glimmer")) {
+        const ns = "http://www.w3.org/2000/svg";
+        const glimmer = document.createElementNS(ns, "svg");
+        glimmer.setAttribute("class", "cape-glimmer");
+        glimmer.setAttribute("viewBox", "0 0 1000 385");
+        glimmer.setAttribute("aria-hidden", "true");
+        // Diffuse amber light travels independently of the embroidered line.
+        const halo = document.createElementNS(ns, "g");
+        halo.setAttribute("class", "cape-halo");
+        glimmer.append(halo);
+        for (const d of [
+            "M14 108 Q34 17 126 56 T259 94 C340 111 308 -23 434 19 S540 130 706 132",
+            "M22 298 C133 370 181 219 289 267 S373 372 473 303 S589 274 649 268 Q703 250 745 183"
+        ]) {
+            const seam = document.createElementNS(ns, "path");
+            seam.setAttribute("d", d);
+            seam.setAttribute("pathLength", "100");
+            halo.append(seam.cloneNode(false));
+            glimmer.append(seam);
+        }
+        capeStage.prepend(glimmer);
+    }
+    art.src = "/sunlit-studio.png?v=mantle";
     const steps = [...journey.querySelectorAll(".ai-step")];
     const example = journey.querySelector(".ai-example strong");
     const compareLight = journey.querySelector(".compare-light");

@@ -1134,7 +1134,7 @@ public final class Main {
     }
 
     private static void staticFile(HttpExchange exchange, String path) throws IOException {
-        if (path.equals("/star-cloak.png") || path.equals("/sunlit-studio.png") || path.equals("/journeys.png")) {
+        if (path.equals("/sunlit-studio.png") || path.equals("/journeys.png") || path.equals("/story-charms.png")) {
             exchange.getResponseHeaders().set("Cache-Control", "private, max-age=3600");
             bytes(exchange, 200, "image/png", illustration(path));
             return;
