@@ -49,6 +49,7 @@ function element(tag, text, style) {
 }
 
 const icons = {
+    play: "M6 4l13 8-13 8Z",
     key: "M14 13a5.5 5.5 0 1 0-3-3L3 18v3h4v-3h3v-2l4-3ZM17 7h.01",
     layers: "M3 7l9-4 9 4-9 4-9-4ZM3 12l9 4 9-4M3 17l9 4 9-4",
     eye: "M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
@@ -92,11 +93,15 @@ const icons = {
     home: "M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5",
     theme: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M12 8h5M12 12h7M12 16h5"
 };
-const themes = { light: "简洁", paper: "暖纸" };
+const themes = { light: "简洁", paper: "暖纸", night: "星夜" };
+function nextTheme(current) {
+    const names = Object.keys(themes);
+    return names[(names.indexOf(current) + 1) % names.length];
+}
 
 function applyTheme(name, remember) {
     document.documentElement.dataset.theme = name;
-    const next = name === "light" ? "paper" : "light";
+    const next = nextTheme(name);
     $("theme-label").textContent = themes[name];
     $("theme-button").title = "主题：" + themes[name] + "，点击切换为" + themes[next];
     $("theme-button").setAttribute("aria-label", $("theme-button").title);
@@ -314,7 +319,10 @@ function projectCard(deck) {
         if (deck.slide_count > 0) {
             caption = "首页未采用图片";
         }
-        placeholder.append(icon("deck"), caption);
+        placeholder.dataset.palette = deck.id % 4;
+        const title = element("span", deck.title, "poster-title");
+        title.setAttribute("aria-hidden", "true");
+        placeholder.append(title, element("span", caption, "poster-caption"));
         cover.append(placeholder);
     }
     const info = element("span", undefined, "deck-info");
@@ -341,7 +349,18 @@ function projectCard(deck) {
 }
 
 function setProjectView(list) {
+    const grid = $("deck-grid");
+    const before = new Map();
+    if (!reducedMotion.matches && grid.classList.contains("list-view") !== list) {
+        for (const card of grid.children) before.set(card, card.getBoundingClientRect());
+    }
     $("deck-grid").classList.toggle("list-view", list);
+    for (const [card, rect] of before) {
+        const next = card.getBoundingClientRect();
+        if (next.top > innerHeight || next.bottom < 0 || !card.animate) continue;
+        card.animate([{ translate: (rect.left - next.left) + "px " + (rect.top - next.top) + "px", opacity: .35 },
+            { translate: "0 0", opacity: 1 }], { duration: 320, easing: "cubic-bezier(.2,.75,.25,1)" });
+    }
     $("grid-view").setAttribute("aria-pressed", String(!list));
     $("list-view").setAttribute("aria-pressed", String(list));
 }
@@ -361,6 +380,7 @@ async function deleteDeck(deck) {
 }
 
 function showView(name) {
+    $("screening").close();
     document.body.dataset.view = name;
     $("home").hidden = name !== "home";
     $("workspace").hidden = name !== "deck";
@@ -895,6 +915,78 @@ function bindDrag(card, slide, index) {
     };
 }
 
+// 放映只读取已采用的版本，不改变编辑器里当前查看的候选图。
+function startScreening(index) {
+    const dialog = $("screening");
+    const frame = $("screen-frame");
+    const pages = state.data.slides.map(slide => slide.selected_node_id);
+    const overview = $("screen-overview");
+    const toggle = $("screen-grid");
+    function setOverview(open) {
+        if (open && !overview.childElementCount) {
+            pages.forEach((id, i) => {
+                const tile = button(undefined, () => {
+                    showPage(i);
+                    setOverview(false);
+                }, "screen-tile");
+                tile.setAttribute("aria-label", "第 " + (i + 1) + " 页");
+                tile.append(id == null ? element("span", "未生成") : picture(id, "thumb", true),
+                    element("small", String(i + 1)));
+                overview.append(tile);
+            });
+        }
+        overview.hidden = !open;
+        frame.hidden = open;
+        toggle.setAttribute("aria-pressed", String(open));
+        if (open) {
+            overview.children[index].setAttribute("aria-current", "page");
+            overview.children[index].focus();
+        }
+        else toggle.focus();
+    }
+    toggle.onclick = () => setOverview(overview.hidden);
+    function showPage(page) {
+        if (page < 0 || page >= pages.length) return;
+        overview.children[index]?.removeAttribute("aria-current");
+        index = page;
+        overview.children[index]?.setAttribute("aria-current", "page");
+        if (!overview.hidden) overview.children[index].focus();
+        const id = pages[index];
+        if (id == null) {
+            frame.replaceChildren(element("p", "第 " + (index + 1) + " 页尚未采用图片"));
+        } else {
+            const image = picture(id, "screen-image");
+            image.alt = "第 " + (index + 1) + " 页";
+            image.onerror = () => image.replaceWith(element("p", "图片加载失败"));
+            frame.replaceChildren(image);
+        }
+        $("screen-count").textContent = (index + 1) + " / " + pages.length;
+        $("screen-progress").style.transform = "scaleX(" + ((index + 1) / pages.length) + ")";
+        $("screen-prev").disabled = index === 0;
+        $("screen-next").disabled = index === pages.length - 1;
+    }
+    $("screen-prev").onclick = () => showPage(index - 1);
+    $("screen-next").onclick = () => showPage(index + 1);
+    $("screen-exit").onclick = () => dialog.close();
+    dialog.onkeydown = event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key.toLowerCase() === "g" && !event.repeat) toggle.click();
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            event.preventDefault();
+            showPage(index + (event.key === "ArrowRight" ? 1 : -1));
+        }
+    };
+    dialog.onclose = () => {
+        frame.replaceChildren();
+        overview.replaceChildren();
+        overview.hidden = true;
+        frame.hidden = false;
+        toggle.setAttribute("aria-pressed", "false");
+    };
+    showPage(index);
+    dialog.showModal();
+}
+
 function renderStage(slide, index, count, viewed) {
     const header = $("page-header");
     const preview = $("preview");
@@ -936,6 +1028,9 @@ function renderStage(slide, index, count, viewed) {
     actions.append(toolbar);
     const title = element("div", undefined, "page-title");
     title.append(element("span", (index + 1) + " / " + count, "page-number"), element("h1", "第 " + (index + 1) + " 页"));
+    const play = button("放映", () => startScreening(index), "screen-start", false, "play");
+    play.title = "从当前页放映已采用的图片";
+    title.append(play);
     header.append(title);
     if (canEditProject()) header.append(actions);
     else header.append(element("span", "仅查看", "muted"));
@@ -1164,7 +1259,12 @@ for (const slot of document.querySelectorAll("[data-icon]")) {
 }
 applyTheme(document.documentElement.dataset.theme in themes ? document.documentElement.dataset.theme : "light", false);
 $("theme-button").onclick = () => {
-    applyTheme(document.documentElement.dataset.theme === "paper" ? "light" : "paper", true);
+    const change = () => applyTheme(nextTheme(document.documentElement.dataset.theme), true);
+    if (!document.startViewTransition || reducedMotion.matches) return change();
+    const rect = $("theme-button").getBoundingClientRect();
+    document.documentElement.style.setProperty("--theme-origin",
+        (rect.left + rect.width / 2) + "px " + (rect.top + rect.height / 2) + "px");
+    document.startViewTransition(change);
 };
 const settingsNav = document.querySelector(".settings-nav");
 const settingsTabs = Array.from(settingsNav.querySelectorAll("[role=tab]"));
@@ -1276,6 +1376,101 @@ const openSettings = async () => {
 };
 $("settings-button").onclick = openSettings;
 $("deck-search").oninput = renderProjects;
+document.addEventListener("keydown", event => {
+    if (event.key !== "/" || event.ctrlKey || event.altKey || event.metaKey || event.isComposing ||
+        $("home").hidden || document.querySelector("dialog[open]") ||
+        event.target.closest("input, textarea, select, [contenteditable]")) return;
+    event.preventDefault();
+    $("deck-search").select();
+});
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function setupLauncher() {
+    const dialog = $("launcher");
+    const input = $("command-query");
+    const list = $("command-list");
+    const actions = [
+        ["home-new", "新建项目"], ["import-deck", "导入文稿"], ["home-trash", "回收站"],
+        ["home-link", "返回工作台", "home"], ["add-slide", "添加页面"], ["library-button", "素材库"],
+        ["style-button", "项目风格"], ["history-button", "版本历史"], ["exports-button", "导出"],
+        ["cloud-button", "云端图库"], ["theme-button", "切换主题"], ["settings-button", "设置"]
+    ];
+    let selected;
+    function select(row) {
+        selected?.setAttribute("aria-selected", "false");
+        selected = row;
+        if (!row) return input.removeAttribute("aria-activedescendant");
+        row.setAttribute("aria-selected", "true");
+        input.setAttribute("aria-activedescendant", row.id);
+        row.scrollIntoView({ block: "nearest" });
+    }
+    function render() {
+        list.replaceChildren();
+        const query = input.value.trim().toLowerCase();
+        function add(label, glyph, group, run) {
+            if (!label.toLowerCase().includes(query)) return;
+            const row = element("div", undefined, "command-row");
+            row.id = "command-" + list.childElementCount;
+            row.setAttribute("role", "option");
+            row.append(icon(glyph), element("span", label), element("small", group));
+            row.onpointermove = () => { if (selected !== row) select(row); };
+            row.onclick = () => {
+                dialog.close();
+                run();
+            };
+            list.append(row);
+        }
+        for (const [id, name, glyph] of actions) {
+            const target = $(id);
+            if (target.disabled || !target.getClientRects().length || (id === "home-link" && !$("home").hidden)) continue;
+            add(name, glyph || target.querySelector("[data-icon]")?.dataset.icon || "sparkle", "操作", () => target.click());
+        }
+        if (!$("home").hidden) {
+            for (const deck of state.decks) {
+                add(deck.title, "deck", deck.slide_count + " 页", () => { location.hash = "#/deck/" + deck.id; });
+            }
+        }
+        select(list.firstElementChild);
+        if (!selected) list.append(element("p", "没有匹配结果"));
+    }
+    input.oninput = render;
+    input.onkeydown = event => {
+        if (event.isComposing || !selected) return;
+        if (event.key === "Enter") selected.click();
+        else if (event.key === "ArrowDown") select(selected.nextElementSibling || list.firstElementChild);
+        else if (event.key === "ArrowUp") select(selected.previousElementSibling || list.lastElementChild);
+        else return;
+        event.preventDefault();
+    };
+    $("commands").onclick = () => {
+        input.value = "";
+        input.placeholder = $("home").hidden ? "搜索操作…" : "搜索项目或操作…";
+        dialog.showModal();
+        render();
+    };
+    $("command-close").onclick = () => dialog.close();
+    window.addEventListener("hashchange", () => dialog.close());
+    document.addEventListener("keydown", event => {
+        if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" ||
+            event.altKey || event.shiftKey || event.isComposing || document.querySelector("dialog[open]")) return;
+        event.preventDefault();
+        $("commands").click();
+    });
+}
+setupLauncher();
+const banner = document.querySelector(".home-head");
+const motionToggle = $("motion-toggle");
+motionToggle.onclick = () => {
+    const paused = banner.classList.toggle("paused");
+    motionToggle.title = paused ? "播放横幅动画" : "暂停横幅动画";
+    motionToggle.setAttribute("aria-label", motionToggle.title);
+};
+document.addEventListener("click", event => {
+    const target = event.target.closest("button");
+    if (!target || reducedMotion.matches || !target.animate) return;
+    target.animate([{ scale: ".95" }, { scale: "1.025", offset: .66 }, { scale: "1" }],
+        { duration: 240, easing: "ease-out" });
+}, true);
 $("deck-sort").onchange = renderProjects;
 $("grid-view").onclick = () => {
     setProjectView(false);

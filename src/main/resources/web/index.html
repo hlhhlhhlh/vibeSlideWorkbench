@@ -4,10 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SlideBranch · 演示稿工作台</title>
+<link rel="preload" href="/star-cloak.png" as="image">
     <link rel="stylesheet" href="/app.css">
     <link rel="stylesheet" href="/cloud.css">
     <script src="/theme.js"></script>
     <script src="/app.js" defer></script>
+    <script src="/starry.js" defer></script>
     <script src="/trash.js" defer></script>
     <script src="/trash-preview.js" defer></script>
     <script src="/trash-candidate.js" defer></script>
@@ -19,6 +21,181 @@
     <script src="/history-compare.js" defer></script>
 </head>
 <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <defs>
+            <linearGradient id="page-gold" x2=".25" y2="1">
+                <stop stop-color="#fffef4"/><stop offset="1" stop-color="#ffcf84"/>
+            </linearGradient>
+            <linearGradient id="slide-sunset" x2="0" y2="1">
+                <stop stop-color="#ff935d"/><stop offset=".85" stop-color="#ffef9c"/>
+            </linearGradient>
+            <linearGradient id="slide-midnight" x2="0" y2="1">
+                <stop stop-color="#342671"/><stop offset="1" stop-color="#549ff4"/>
+            </linearGradient>
+            <path id="ai-flare" d="M0-15Q2-2 13 0Q2 2 0 15Q-2 2-13 0Q-2-2 0-15" fill="#fff7b8"/>
+            <path id="ai-route" d="M18 126L87 144 186 75 310 92 414 56 533 144 601 107"/>
+            <linearGradient id="petal-paint" x2=".65" y2="1">
+                <stop stop-color="#ffad96"/><stop offset=".48" stop-color="#ff5265"/><stop offset="1" stop-color="#be214f"/>
+            </linearGradient>
+            <linearGradient id="planet-paint" x1=".2" y1=".2" x2=".7" y2="1">
+                <stop stop-color="#b4fff2"/><stop offset=".35" stop-color="#53c9cc"/><stop offset=".7" stop-color="#327aaa"/><stop offset="1" stop-color="#433579"/>
+            </linearGradient>
+            <linearGradient id="cloak-paint" x2=".7" y2="1">
+                <stop stop-color="#86549c"/><stop offset="1" stop-color="#462866"/>
+            </linearGradient>
+            <radialGradient id="solar-fire">
+                <stop stop-color="#ffffc7"/><stop offset=".57" stop-color="#ffdc6f"/><stop offset="1" stop-color="#ff9256"/>
+            </radialGradient>
+            <symbol id="story-rose" viewBox="0 0 160 132">
+                <g stroke-linecap="round" stroke-linejoin="round">
+                    <g class="glass-bell">
+                        <circle cx="81" cy="12" r="7" fill="#ffe4a1" stroke="#fff7db" stroke-width="2"/>
+                        <path d="M30 109Q37 102 37 90V58A44 43 0 0 1 125 58V92Q125 102 132 109Z" fill="#182f62" fill-opacity=".6" stroke="#fff1c7" stroke-width="3"/>
+                        <path d="M45 74V57Q46 36 65 29M46 83v6M114 51q4 17 1 27" fill="none" stroke="#b7faff" stroke-width="4"/>
+                        <path d="M56 46q3-6 8-8" stroke="white" stroke-width="3"/>
+                    </g>
+                    <ellipse cx="81" cy="112" rx="54" ry="10" fill="#8c482e" stroke="#ffd577" stroke-width="3"/>
+                    <ellipse cx="81" cy="108" rx="51" ry="7" fill="#ffe49a"/>
+                    <path d="M81 108Q75 90 85 63" fill="none" stroke="#4edaab" stroke-width="5"/>
+                    <path d="M79 100Q55 101 54 81Q73 81 79 100M81 92Q85 74 109 77Q100 94 81 92" fill="#35baa1" stroke="#94f0bf" stroke-width="2"/>
+                    <g class="bloom" stroke="#9b254d" stroke-width="2.4">
+                        <path d="M83 75Q58 70 58 47Q62 38 70 40Q81 27 94 37Q106 36 107 48Q112 68 83 75" fill="url(#petal-paint)"/>
+                        <path d="M69 50Q78 33 94 43Q101 54 85 59Q75 57 80 50Q83 46 89 50" fill="#ff8891"/>
+                        <path d="M82 75Q62 72 55 47Q77 51 87 66Q91 54 111 45Q107 70 82 75" fill="url(#petal-paint)"/>
+                        <path d="M60 50Q71 53 76 59M77 40Q86 34 95 42" fill="none" stroke="#ffc4ae" stroke-width="3"/>
+                    </g>
+                    <use href="#ai-flare" transform="translate(28 45) scale(.85)"/>
+                    <use href="#ai-flare" transform="translate(130 25) scale(.55)"/>
+                </g>
+            </symbol>
+            <symbol id="story-dusk" viewBox="0 0 160 132">
+                <g class="setting-sun">
+                    <circle cx="80" cy="61" r="48" fill="url(#solar-fire)" stroke="#fff6c4" stroke-width="3"/>
+                    <path d="M14 62H42M117 46H146M106 52H132M26 56H52" stroke="#ffeac3" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M58 39q6-4 12 3 3-9 11-9m5 16q6-4 10 2 3-7 9-6" stroke="#763750" stroke-width="3" fill="none"/>
+                </g>
+                <path d="M7 81L42 54 80 83 112 62 153 83Q82 143 7 81" fill="#b6536d" stroke="#ffd392" stroke-width="2"/>
+                <path d="M9 83L35 75 62 87 100 71 151 83Q88 161 9 83" fill="#393671"/>
+                <path d="M18 89Q93 80 143 89Q80 158 18 89" fill="#287aab"/>
+                <path class="glint" d="M57 90h46m-38 7h28m-38 7h26m-11 7h18" stroke="#ffd47c" fill="none" stroke-width="4" stroke-linecap="round"/>
+            </symbol>
+            <symbol id="story-king" viewBox="0 0 160 132">
+                <g stroke="#41284b" stroke-linejoin="round" stroke-width="3.2">
+                    <path d="M24 117Q29 79 77 75Q132 78 138 117Z" fill="url(#cloak-paint)" stroke="#ffde97"/>
+                    <path d="M44 84L77 119 111 84 103 76H51Z" fill="#fff2d5"/>
+                    <circle cx="77" cy="62" r="32" fill="#ffbd87"/>
+                    <path d="M48 61Q55 80 77 73Q99 80 106 61Q111 96 77 108Q42 96 48 61" fill="#fff3e0"/>
+                    <path d="M57 77Q65 65 77 72Q89 65 98 77Q86 85 77 78Q68 85 57 77" fill="white"/>
+                    <path d="M65 55v5m24-5v5M59 50l10-2m16 0 10 2" stroke-width="4" stroke-linecap="round"/>
+                    <circle cx="77" cy="64" r="5" fill="#ef855d" stroke="none"/>
+                    <g class="king-crown">
+                        <path d="M46 43L36 10 61 26 77 4 94 26 118 10 108 43Q74 36 46 43" fill="url(#page-gold)" stroke="#935531"/>
+                        <path d="M50 36Q78 31 104 36" fill="none" stroke="#ed9922" stroke-width="5"/>
+                        <path d="M77 18l7 9-7 9-7-9Z" fill="#f65057"/>
+                    </g>
+                    <path d="M127 120L140 61" stroke="#ffda7d" stroke-width="7"/>
+                    <path d="M142 38l5 11 12 2-10 9 1 12-10-7-12 4 5-12-7-10 12 2Z" fill="#f9b52b" stroke="#ffefb9"/>
+                </g>
+            </symbol>
+            <symbol id="story-friends" viewBox="0 0 160 132">
+                <g stroke-linejoin="round" stroke-linecap="round">
+                    <g class="tiny-elephant" stroke="#282e58" stroke-width="3">
+                        <path d="M39 52Q20 50 20 76" fill="none" stroke="#8eb5da" stroke-width="5"/>
+                        <path d="M36 91Q20 42 51 31Q80 17 99 36Q124 27 129 53V75Q141 84 146 63Q156 91 134 93Q119 94 114 78L108 103H91L88 80H62L57 103H36Z" fill="#99c5e8"/>
+                        <path d="M101 42C73 8 62 61 82 75Q102 86 101 42" fill="#7777b6"/>
+                        <path d="M94 45Q78 30 81 53T95 63" fill="#f5b4b4" stroke="none"/>
+                        <circle cx="115" cy="53" r="3" fill="#18254b"/>
+                        <path d="M114 64l11 8-13 1" fill="white" stroke="#fff3d8"/>
+                    </g>
+                    <path d="M119 100C50 136 3 95 36 86S112 119 124 75" stroke="#244547" stroke-width="18" fill="none"/>
+                    <path d="M119 100C50 136 3 95 36 86S112 119 124 75" stroke="#69dfa5" stroke-width="13" fill="none"/>
+                    <path d="M119 100C50 136 3 95 36 86S112 119 124 75" stroke="#268579" stroke-width="6" stroke-dasharray="2 12" fill="none"/>
+                    <g class="snake-head">
+                        <ellipse cx="128" cy="75" rx="15" ry="11" fill="#8fecaa" stroke="#214f50" stroke-width="3"/>
+                        <circle cx="133" cy="71" r="2.8" fill="#152442"/>
+                        <path d="M142 77l10 1 4-3m-4 3 4 4" fill="none" stroke="#ff7379" stroke-width="3"/>
+                    </g>
+                </g>
+            </symbol>
+            <symbol id="story-reader" viewBox="0 0 160 132">
+                <g stroke="#2d244b" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.7">
+                    <path d="M43 106Q40 56 78 52Q115 52 121 104" fill="url(#planet-paint)"/>
+                    <path class="reader-ribbon" d="M82 56Q53 67 40 51T3 57L13 57 9 66Q28 58 39 67T75 72" fill="#ff7253"/>
+                    <path d="M54 37C51 5 112-4 112 38Q111 63 82 62T54 37" fill="#ffdaab"/>
+                    <path d="M55 43Q37 34 50 18Q51 3 69 7Q78-4 94 5Q119 3 116 27L111 40 105 27Q99 32 89 25L92 19Q80 33 65 27L63 38Z" fill="#624c88"/>
+                    <path d="M61 16Q66 11 72 14M81 11Q86 8 92 12" fill="none" stroke="#b3a1ee"/>
+                    <g class="reader-look">
+                        <path d="M74 40v4M98 40v4" stroke-width="4"/>
+                        <path d="M82 52q4 4 9-1" fill="none"/>
+                        <path d="M65 47h5m31 0h5" stroke="#ff947b"/>
+                    </g>
+                    <path d="M56 57Q77 69 107 57L105 69Q80 79 58 68Z" fill="#ffab3c"/>
+                    <g class="story-book">
+                        <path d="M20 68L80 84 142 66 134 113 80 129 29 115Z" fill="#d5523a" stroke="#ffce7a" stroke-width="3"/>
+                        <path d="M26 61Q53 59 80 79Q101 61 136 61L128 107Q100 106 80 122Q62 107 34 108Z" fill="url(#page-gold)"/>
+                        <path d="M80 79V121M40 77L67 87M42 87L63 94M92 86L121 75M94 95L117 86" stroke="#b47e51" fill="none"/>
+                        <path d="M57 109L54 127 62 123 67 130 69 115" stroke="#236777" fill="#44c4b3"/>
+                        <ellipse cx="30" cy="96" rx="9" ry="11" fill="#ffdaa3"/>
+                        <ellipse cx="131" cy="96" rx="9" ry="11" fill="#ffdaa3"/>
+                    </g>
+                </g>
+                <use href="#ai-flare" transform="translate(26 26) scale(.85)"/>
+                <use href="#ai-flare" transform="translate(131 44) scale(.7)"/>
+            </symbol>
+            <symbol id="story-garden" viewBox="0 0 160 132">
+                <use href="#sky-rover" x="-9" y="3" width="144" height="122"/>
+                <g class="gift-rose"><use href="#story-rose" x="81" y="44" width="84" height="78"/></g>
+            </symbol>
+            <symbol id="story-comet" viewBox="0 0 160 132">
+                <g class="paper-comet">
+                    <path d="M7 61L151 12 98 118 64 79 36 103 40 73Z" fill="url(#page-gold)" stroke="#fff6db" stroke-width="3" stroke-linejoin="round"/>
+                    <path d="M151 12L40 73 36 103 64 79Z" fill="#ed923c"/>
+                    <path d="M36 103L57 72 64 79Z" fill="#9f4550"/>
+                    <path d="M57 72L151 12 78 93Z" fill="#ffdda4"/>
+                    <path d="M89 68L105 77" stroke="#fe7762" stroke-width="5"/>
+                </g>
+                <use href="#ai-flare" transform="translate(26 35) scale(.85)"/>
+                <use href="#ai-flare" transform="translate(127 101) scale(.65)"/>
+            </symbol>
+            <symbol id="story-orbit" viewBox="0 0 160 132">
+                <circle cx="80" cy="66" r="46" fill="url(#planet-paint)" stroke="#fff4c7" stroke-width="3"/>
+                <path d="M39 47Q67 35 82 49T122 50M51 94Q68 82 101 99" stroke="#aaeae5" stroke-width="8" opacity=".6" fill="none"/>
+                <g class="time-ring">
+                    <path d="M34 59C-63 158 212 53 118 49" stroke="#ffd974" stroke-width="5" fill="none"/>
+                    <circle cx="130" cy="77" r="9" fill="#ff9261" stroke="#ffedae" stroke-width="3"/>
+                    <use href="#ai-flare" transform="translate(25 89)"/>
+                </g>
+                <path d="M80 37V65L100 72" stroke="#fff3c4" stroke-width="7" fill="none" stroke-linecap="round"/>
+            </symbol>
+            <symbol id="sky-rover" viewBox="0 0 180 140">
+                <g fill="#ffd05c">
+                    <path d="M26 21q1 11 9 12-8 1-9 12-1-11-9-12 8-1 9-12M143 9q2 14 12 16-10 1-12 16-1-15-12-16 11-2 12-16"/>
+                    <circle cx="49" cy="13" r="2"/><circle cx="157" cy="61" r="3"/><circle cx="24" cy="78" r="2"/>
+                </g>
+                <g stroke="#192f5c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+                    <ellipse cx="90" cy="110" rx="61" ry="24" fill="#7795cf"/>
+                    <path d="M31 108q33-35 112-10-13-1-23 7t-26 1-35 6-28-4" fill="#bbe4e4" stroke="none"/>
+                    <ellipse cx="65" cy="120" rx="9" ry="4" fill="#5370ad" stroke="none"/>
+                    <path d="M32 101c-69 34 116 9 135-18 5-7-18-6-39-3" stroke="#ffbf54" fill="none"/>
+                    <path d="M83 79l-4 13-8 2M99 78l3 14 8 1" stroke-width="7" fill="none"/>
+                    <path d="M78 51l-8 30q21 7 39-1l-9-30" fill="#3fabae"/>
+                    <path d="M76 59L63 73m39-14 14 6 12-17" stroke-width="7" fill="none"/>
+                    <path class="rover-scarf" d="M78 50Q52 52 44 42T7 49l14-1-5 10q17-13 29-2t36 5" fill="#ff7850"/>
+                    <rect x="73" y="47" width="34" height="11" rx="5" fill="#ffae43"/>
+                    <path d="M69 28Q68 7 91 8Q115 9 112 32T90 52Q68 52 69 28" fill="#ffdfb1"/>
+                    <path d="M70 36Q53 29 66 16Q64 4 83 8Q85-2 100 6Q115 3 117 19L112 30 106 22Q99 28 89 22L92 17Q85 25 76 23Z" fill="#604676"/>
+                    <path d="M78 13q7 1 12-4m7 3 5-1" stroke="#b399cb" stroke-width="2"/>
+                    <path d="M84 32v3m18-3v3" stroke-width="4"/>
+                    <path d="M90 42q4 4 8-1" stroke-width="1.8" fill="none"/>
+                    <path d="M77 38h4m23 0h3" stroke="#f5997e"/>
+                    <path d="M65 90Q47 81 50 63M54 77Q40 79 40 69Q52 68 54 77" stroke="#244b4a" stroke-width="2.4" fill="#60c4a2"/>
+                    <path d="M51 69Q39 67 40 54L47 57Q54 48 60 55Q62 66 51 69Z" stroke="#923558" stroke-width="2" fill="#ff6475"/>
+                    <path d="M47 57Q53 57 53 62L59 56" stroke="#ffbf97" stroke-width="2" fill="none"/>
+                </g>
+                <path class="rover-star" fill="#ffce59" d="M129 28l3 8 9 1-7 6 2 9-7-5-8 5 2-9-7-6 9-1Z"/>
+            </symbol>
+        </defs>
+    </svg>
     <header class="topbar">
         <a href="#/" id="home-link" class="brand" title="返回首页" aria-label="SlideBranch 首页">
             <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
@@ -34,6 +211,39 @@
         <span id="mode" class="mode"></span>
         <span class="topbar-spacer"></span>
         <div class="global-tools">
+            <button type="button" id="fox-toggle" aria-label="小狐狸快捷操作" aria-expanded="false" aria-controls="fox-menu" title="小狐狸 · 快捷操作">
+                <svg viewBox="0 0 116 86" aria-hidden="true" class="fox-pet">
+                    <defs>
+                        <linearGradient id="fox-coat" x1=".2" y1="0" x2=".65" y2="1">
+                            <stop stop-color="#ffce70"/><stop offset=".5" stop-color="#ff8a36"/><stop offset="1" stop-color="#e45020"/>
+                        </linearGradient>
+                    </defs>
+                    <g stroke="#462540" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+                        <g class="fox-tail">
+                            <path d="M57 72Q72 46 91 49T109 22Q126 78 78 79Z" fill="url(#fox-coat)"/>
+                            <path d="M89 49Q107 50 109 22Q117 47 108 60L103 54 100 59 97 52 92 55Z" fill="#fff6db" stroke="none"/>
+                        </g>
+                        <path d="M26 79Q20 49 49 48T79 79Z" fill="url(#fox-coat)"/>
+                        <path d="M40 79Q38 64 50 61T62 79Z" fill="#fff7e0" stroke="none"/>
+                        <g class="fox-head">
+                            <path d="M19 43Q8 28 10 4Q31 7 40 21Q48 18 58 21Q72 4 88 4Q92 27 80 43L89 50Q62 69 49 69T9 50Z" fill="url(#fox-coat)"/>
+                            <path d="M17 13L20 35 32 24ZM81 13L77 35 66 24Z" fill="#963f46" stroke="none"/>
+                            <path d="M12 50Q34 39 49 58Q66 39 86 50Q60 68 49 68T12 50" fill="#fff5d9" stroke="none"/>
+                            <g fill="#342337" class="fox-eyes" stroke="none">
+                                <ellipse cx="34" cy="43" rx="3.5" ry="5"/><ellipse cx="64" cy="43" rx="3.5" ry="5"/>
+                                <path d="M33 41h.3M63 41h.3" stroke="white" stroke-width="2"/>
+                            </g>
+                            <path d="M44 54q5-3 10 0l-5 4Z" fill="#392536"/>
+                            <path d="M49 58q-3 5-6 1m6-1q3 5 6 1" fill="none" stroke-width="1.6"/>
+                            <path d="M24 50h6m38 0h6" stroke="#ffad89"/>
+                            <path d="M48 25l2 5 5 1-5 2-2 5-2-5-5-2 5-1Z" fill="#fff6c2" stroke="none"/>
+                        </g>
+                        <path d="M20 80q0-12 9-12t9 12Zm41 0q0-12 9-12t9 12Z" fill="#fff2d9"/>
+                    </g>
+                </svg>
+                <span class="fox-plus" aria-hidden="true">+</span>
+            </button>
+            <button id="commands" class="ghost" type="button" title="快捷操作 (Ctrl / ⌘ + K)" aria-label="快捷操作" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"><span data-icon="search"></span><kbd>Ctrl K</kbd></button>
             <button id="cloud-button" class="ghost" type="button" aria-label="云端图库" title="云端图库" aria-haspopup="dialog"><span data-icon="cloud"></span><span class="label">云端图库</span></button>
             <button id="theme-button" class="ghost theme-button" type="button"><span data-icon="theme"></span><span id="theme-label" class="label"></span></button>
             <button id="settings-button" class="ghost" type="button" aria-label="本机设置" title="本机设置"><span data-icon="settings"></span><span class="label">设置</span></button>
@@ -50,89 +260,75 @@
             <button id="exports-button" class="primary" disabled aria-label="导出" title="导出"><span data-icon="download"></span><span class="label">导出</span></button>
         </div>
     </header>
+    <div id="fox-menu" popover="auto" role="group" aria-labelledby="fox-heading">
+        <div class="fox-heading">
+            <strong id="fox-heading">小狐狸的快捷操作</strong>
+            <button type="button" id="fox-close" aria-label="收起快捷操作">×</button>
+        </div>
+        <div class="fox-actions"></div>
+        <div class="fox-ideas">
+            <div>改图灵感<span id="fox-hint">选中图片后可用</span></div>
+            <div class="fox-prompts">
+                <button type="button" disabled>调整布局</button>
+                <button type="button" disabled>切换夜景</button>
+                <button type="button" disabled>精简文字</button>
+            </div>
+        </div>
+        <button type="button" id="fox-all">全部快捷操作 <kbd>Ctrl K</kbd></button>
+    </div>
     <main id="home" class="home" hidden>
         <section class="home-head" aria-labelledby="home-title">
-                <svg class="landscape" viewBox="0 0 720 280" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false">
-                    <defs>
-                        <linearGradient id="sky" x2="0" y2="1">
-                            <stop stop-color="#9aa7fc"/>
-                            <stop offset=".43" stop-color="#e4d6ff"/>
-                            <stop offset=".72" stop-color="#ffdec4"/>
-                            <stop offset="1" stop-color="#f8c6df"/>
-                        </linearGradient>
-                        <linearGradient id="lake" x2=".18" y2="1">
-                            <stop stop-color="#ffe4d9"/>
-                            <stop offset="1" stop-color="#9b9cfb"/>
-                        </linearGradient>
-                        <linearGradient id="ridge" x2="1" y2=".6">
-                            <stop stop-color="#6867e8"/>
-                            <stop offset="1" stop-color="#4243b5"/>
-                        </linearGradient>
-                        <linearGradient id="sunset" x2="0" y2="1">
-                            <stop stop-color="#fff7c0"/>
-                            <stop offset="1" stop-color="#ffad6f"/>
-                        </linearGradient>
-                        <clipPath id="slide-frame">
-                            <rect width="322" height="184" rx="11"/>
-                        </clipPath>
-                        <path id="pine" d="M0 0l-4 12 2-1-5 10 3-1-5 10 8-1v5h2v-5l8 1-5-10 3 1-5-10 2 1z"/>
-                        <path id="star" d="M0-15Q1-1 13 0 1 1 0 15-1 1-13 0-1-1 0-15"/>
-                    </defs>
-                    <g fill="#fff" opacity=".58">
-                        <path d="M30 173h201c-24-4-42-9-67-9-13-15-34-18-51-3-31-6-40 9-83 12M521 94h225c-18-7-47-10-61-9-24-23-56-20-78 0-18-5-36 6-86 9"/>
-                        <circle cx="428" cy="158" r="152" opacity=".35"/>
-                    </g>
-                    <path fill="#d0cbff" d="M0 280q76-59 156-69t131-42l222 13 47-27 21 3 69-37 13 3 61-28v184Z"/>
-                    <path fill="#b3b0fc" d="M46 280l112-42 32-15 17 2 60-27 192 30 134-35 47-23 23 1 57-30v139Z"/>
-                    <path fill="#8884f2" d="M114 280q124-66 207-50l232 14 71-25 46-9 50-25v95Z"/>
-                    <path fill="#6d67e4" d="M441 280q61-17 110-16t169-34v50Z"/>
-                    <g transform="translate(294 29) rotate(9 161 92)" class="back-slide">
-                        <rect width="322" height="184" rx="16" stroke="#fff" stroke-width="2" fill="#ffffff" fill-opacity=".54"/>
-                        <rect x="14" y="14" width="294" height="156" rx="8" fill="#b6aeff"/>
-                    </g>
-                    <g transform="translate(218 51) rotate(-7 161 92)" class="front-slide">
-                        <rect x="-8" y="-8" width="338" height="200" rx="18" fill="white"/>
-                        <g clip-path="url(#slide-frame)">
-                            <rect width="322" height="184" fill="url(#sky)"/>
-                            <circle cx="211" cy="76" r="40" fill="#fff5ce" opacity=".26"/>
-                            <circle cx="211" cy="76" r="28" fill="url(#sunset)"/>
-                            <path fill="white" opacity=".72" d="M-5 47l43-4q12-9 28-2 14-1 26 4l29 2ZM139 65l32-2q8-5 27-1l34 3ZM249 32l18-3q14-7 24-2l34 5Z"/>
-                            <path fill="#c598dd" d="M0 95l67-42 39 15 13-2 61 34 14-3 15 5 31-10 21-1 63-28v62H0Z"/>
-                            <path fill="#8b78df" d="M0 51l37 23 12 1 40 14 22-4 58 22 17-3 16 6 13-1 59-25 15 1 36-25v70H0Z"/>
-                            <rect y="112" width="322" height="75" fill="url(#lake)"/>
-                            <path fill="#fff4dd" d="M164 114h87l-75 3 44 2-27 2 44 2-65 3 47 2-36 2 47 2-72 1 42-2-29-3 26-2-33-4 38-3Z"/>
-                            <path fill="url(#ridge)" d="M0 70l38 8 33 18 42 4 22 9 44 6H93l37 8 21 8H0ZM322 78l-24 13-28 7-24 13-26 5h60l-18 6-26 3-29 10h115Z"/>
-                            <path fill="#343991" d="M0 95q24 5 56 24t52 17l55 17L0 162ZM322 106l-32 19-62 16-36 16-62 8-58 21h250Z"/>
-                            <g fill="#222767">
-                                <path d="M0 109q39 32 84 41t103 36H0Z"/>
-                                <use href="#pine" transform="translate(14 61) scale(2.4)"/>
-                                <use href="#pine" transform="translate(38 89) scale(1.7)"/>
-                                <use href="#pine" transform="translate(61 115) scale(1.1)"/>
-                                <use href="#pine" transform="translate(74 126) scale(.8)"/>
-                                <use href="#pine" transform="translate(312 86) scale(1.5)"/>
-                                <use href="#pine" transform="translate(295 103) scale(.9)"/>
-                            </g>
-                            <path d="M112 33q5 0 8 5 1-5 7-6m7 12q4 0 6 3 2-4 5-4m-50 0q3 0 5 3 2-4 5-4" stroke="#5956a4" stroke-width="1.6" stroke-linecap="round" fill="none"/>
-                        </g>
-                    </g>
-                    <g fill="#7063ed">
-                        <use href="#star" x="170" y="80"/>
-                        <use href="#star" transform="translate(191 58) scale(.52)"/>
-                        <use href="#star" transform="translate(642 172) scale(.72)" fill="white"/>
-                        <use href="#star" transform="translate(571 222) scale(1.28)" fill="white"/>
-                        <path d="M540 103C651 126 643 62 616 83S647 119 675 49" stroke="#7469ee" stroke-width="2" stroke-dasharray="4 7" stroke-linecap="round" fill="none"/>
-                        <path d="M628 46l73-26-26 59-15-21Z" stroke="white" stroke-width="2" stroke-linejoin="round"/>
-                        <path d="M660 58l41-38-48 34-1 18 12-9Z" fill="#b3abff"/>
-                    </g>
+            <div class="painted-sky" aria-hidden="true">
+                <canvas id="night-paint" width="1860" height="510"></canvas>
+                <canvas id="night-light" width="1240" height="340"></canvas>
+            </div>
+            <button id="motion-toggle" type="button" aria-label="暂停横幅动画" title="暂停横幅动画">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <path d="M4 3h3v10H4zm5 0h3v10H9z"/>
+                    <path d="M4 2l10 6-10 6z"/>
                 </svg>
+            </button>
             <div class="intro">
-                <h1 id="home-title">演示稿工作台</h1>
-                <p>写下内容生成整页图片，用一句话修改。</p>
+                <div class="studio-label" aria-hidden="true">SLIDEBRANCH · AI STUDIO</div>
+                <h1 id="home-title">AI 演示稿工作台</h1>
+                <p>从文稿生成幻灯片，一句话改图，随时回看旧版本。</p>
                 <div class="home-actions">
                     <button id="home-new" type="button" class="primary">
+                        <svg class="peek-cat" viewBox="0 0 84 50" aria-hidden="true" focusable="false">
+                            <g stroke="#101938" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+                                <path fill="var(--fur)" d="M18 43Q10 31 17 22L16 5Q16 1 20 3L32 12Q42 9 52 12L64 3Q68 1 68 6L67 22Q74 33 66 43Z"/>
+                                <path d="M21 17l-1-9 8 6M56 14l8-6-1 9" fill="#fe968c" stroke="none"/>
+                                <path d="M38 12l1 6 3-6 3 6 2-6" fill="var(--stripe)" stroke="none"/>
+                                <g class="cat-eyes" fill="#15213a">
+                                    <ellipse cx="30" cy="26" rx="3" ry="4"/>
+                                    <ellipse cx="54" cy="26" rx="3" ry="4"/>
+                                    <path d="M29 24h.5M53 24h.5" stroke="white"/>
+                                </g>
+                                <path d="M40 29h4l-2 2zM42 31q-3 5-6 1m6-1q3 5 6 1M19 29L9 27m10 6-9 2m55-6 10-2m-10 6 9 2" fill="none" stroke-width="1.6"/>
+                                <path d="M22 32h4m32 0h4" stroke="#f89994" stroke-width="3"/>
+                                <path fill="#fff6dc" d="M15 45q0-11 8-10t7 10q-7 6-15 0zm39 0q-1-10 7-10t8 10q-7 6-15 0Z"/>
+                            </g>
+                            <path d="M7 2q0 6 6 6-6 0-6 7 0-7-6-7 6 0 6-6M77 12l2 4 4 2-4 1-2 5-1-5-5-1 5-2z" fill="#ffe777"/>
+                        </svg>
                         <span data-icon="plus"></span>新建项目
                     </button>
                     <button id="import-deck" type="button" title="导入 PPTX、Excel 或 JSON 文稿">
+                        <svg class="peek-cat" viewBox="0 0 84 50" aria-hidden="true" focusable="false">
+                            <g stroke="#101938" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+                                <path fill="var(--fur)" d="M18 43Q10 31 17 22L16 5Q16 1 20 3L32 12Q42 9 52 12L64 3Q68 1 68 6L67 22Q74 33 66 43Z"/>
+                                <path d="M21 17l-1-9 8 6M56 14l8-6-1 9" fill="#fe968c" stroke="none"/>
+                                <path d="M38 12l1 6 3-6 3 6 2-6" fill="var(--stripe)" stroke="none"/>
+                                <g class="cat-eyes" fill="#15213a">
+                                    <ellipse cx="30" cy="26" rx="3" ry="4"/>
+                                    <ellipse cx="54" cy="26" rx="3" ry="4"/>
+                                    <path d="M29 24h.5M53 24h.5" stroke="white"/>
+                                </g>
+                                <path d="M40 29h4l-2 2zM42 31q-3 5-6 1m6-1q3 5 6 1M19 29L9 27m10 6-9 2m55-6 10-2m-10 6 9 2" fill="none" stroke-width="1.6"/>
+                                <path d="M22 32h4m32 0h4" stroke="#f89994" stroke-width="3"/>
+                                <path fill="#fff6dc" d="M15 45q0-11 8-10t7 10q-7 6-15 0zm39 0q-1-10 7-10t8 10q-7 6-15 0Z"/>
+                            </g>
+                            <path d="M7 2q0 6 6 6-6 0-6 7 0-7-6-7 6 0 6-6M77 12l2 4 4 2-4 1-2 5-1-5-5-1 5-2z" fill="#ffe777"/>
+                        </svg>
                         <span data-icon="upload"></span><span id="import-label" aria-live="polite">导入文稿</span>
                     </button>
                     <input id="import-file" type="file" accept=".pptx,.xlsx,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json" hidden>
@@ -145,6 +341,109 @@
                     </details>
                 </div>
             </div>
+            <section class="ai-sky" data-step="1" aria-label="AI 制作演示稿示例">
+                <svg class="orbit-lines" viewBox="0 0 620 225" aria-hidden="true">
+                    <g class="sky-arch" fill="none">
+                        <path d="M35 123Q185-61 323 41T586 99" stroke="#ffe7a2" stroke-width="1.1" stroke-dasharray="2 6"/>
+                        <path d="M39 157C182 211 229-6 389 55S531 206 595 114" stroke="#ffdf73" stroke-width="1.5"/>
+                        <path d="M25 164C182 219 229 0 389 61S535 210 601 117" stroke="#fff5c8" stroke-width=".8" opacity=".65"/>
+                        <g fill="#fff8d2">
+                            <use href="#ai-flare" transform="translate(143 43) scale(.6)"/>
+                            <use href="#ai-flare" transform="translate(209 14) scale(.42)"/>
+                            <use href="#ai-flare" transform="translate(459 97) scale(.68)"/>
+                            <use href="#ai-flare" transform="translate(393 157) scale(.48)"/>
+                        </g>
+                    </g>
+                    <use href="#ai-route" stroke="#f3e2b4" fill="none" stroke-width="1.6" opacity=".7"/>
+                    <g class="orbit-sparks">
+                        <use href="#ai-flare" transform="translate(18 126) scale(.47)"/>
+                        <use href="#ai-flare" transform="translate(186 75) scale(.74)"/>
+                        <use href="#ai-flare" transform="translate(414 56) scale(.6)"/>
+                        <use href="#ai-flare" transform="translate(601 107) scale(.44)"/>
+                    </g>
+                </svg>
+                <div class="ai-steps" role="group" aria-label="选择演示步骤">
+                    <button type="button" class="ai-step manuscript" aria-pressed="false">
+                        <i class="celestial-art" aria-hidden="true"></i>
+                        <svg viewBox="0 0 160 132" aria-hidden="true">
+                            <use href="#story-reader"/>
+                            <g class="letter-launch"><use href="#story-comet" x="107" y="-1" width="59" height="46"/></g>
+                        </svg>
+                        <span>导入文稿</span>
+                    </button>
+                    <button type="button" class="ai-step creation" aria-pressed="true">
+                        <i class="celestial-art" aria-hidden="true">
+                            <i class="crystal-night"></i>
+                            <i class="slide-outline"></i>
+                        </i>
+                        <svg viewBox="0 0 220 158" aria-hidden="true">
+                            <g class="slide-fan" fill="none">
+                                <circle cx="110" cy="78" r="76" fill="url(#solar-fire)" opacity=".83"/>
+                                <circle cx="110" cy="78" r="79" stroke="#ffe8a1" stroke-width="1.5"/>
+                                <ellipse cx="110" cy="78" rx="118" ry="41" transform="rotate(-29 110 78)" stroke="#fff2a5" stroke-width="2"/>
+                                <ellipse cx="110" cy="78" rx="121" ry="45" transform="rotate(-29 110 78)" stroke="#fac661" stroke-dasharray="2 5" stroke-width="1.6"/>
+                                <use href="#ai-flare" transform="translate(63 13) scale(.88)"/>
+                                <use href="#ai-flare" transform="translate(169 129) scale(.9)"/>
+                            </g>
+                            <g class="ai-slide">
+                                <path d="M29 36H191V125H29Z" fill="url(#slide-sunset)"/>
+                                <circle cx="150" cy="74" r="28" fill="#ffde83"/>
+                                <circle cx="150" cy="74" r="21" fill="#fff9cd"/>
+                                <path d="M129 59H117M171 68H187M146 88H177" stroke="#fff6bd" stroke-width="2" stroke-linecap="round"/>
+                                <g class="night-ink">
+                                    <path d="M29 36H191V125H29Z" fill="url(#slide-midnight)"/>
+                                    <path d="M159 49a20 20 0 1 0 13 31 22 22 0 0 1-13-31" fill="#fff3b5"/>
+                                    <path d="M49 55h2m62 14h2m14-19h2m45 11h2M94 45h2" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                                </g>
+                                <path d="M29 100L65 83 101 105 143 76 191 106V125H29Z" fill="#6765ac"/>
+                                <path d="M29 114L74 97 120 112 172 86 191 91V125H29Z" fill="#304d85"/>
+                                <path d="M29 118Q71 100 116 117L191 103V125H29Z" fill="#152951"/>
+                                <path d="M29 36H191V125H29Z" stroke="#fff8da" stroke-width="4" stroke-linejoin="round" fill="none"/>
+                                <path d="M134 105l8-16 8 16h-5l8 9h-21l7-9zm24-4 7-15 7 15h-4l7 8h-19l7-8z" fill="#152951"/>
+                                <path d="M125 106q-19 2-7 6t-7 11" fill="none" stroke="#ffc179" stroke-width="2.6"/>
+                                <text x="42" y="72" font-size="20" font-weight="900" class="sky-title">追光计划</text>
+                                <text x="43" y="82" font-size="6" font-weight="700" letter-spacing="1.4" fill="currentColor">FIELD NOTES</text>
+                            </g>
+                            <g class="draft-sheet">
+                                <path d="M29 36H191V125H29Z" fill="#fffae9"/>
+                                <text x="42" y="62" font-size="16" fill="#182953" font-weight="800">追光计划</text>
+                                <text x="42" y="82" font-size="11" fill="#43507a">城市日落摄影展</text>
+                                <path d="M43 93H157M43 103H131" stroke="#a9b2c3" stroke-width="4" stroke-linecap="round"/>
+                            </g>
+                            <g class="ai-seal">
+                                <path d="M110 100L119 115 136 120 125 134 126 151 110 145 94 151 95 134 84 120 101 115Z" fill="#ffca5c" stroke="#fff4ac" stroke-width="3"/>
+                                <text x="110" y="135" text-anchor="middle" font-size="19" font-weight="900" fill="#412553">AI</text>
+                            </g>
+                            <use href="#ai-flare" transform="translate(194 29)"/>
+                            <use href="#ai-flare" transform="translate(20 94) scale(.68)"/>
+                        </svg>
+                        <span>AI 生成幻灯片</span>
+                    </button>
+                    <button type="button" class="ai-step retouch" aria-pressed="false">
+                        <i class="celestial-art" aria-hidden="true"></i>
+                        <svg viewBox="0 0 160 130" aria-hidden="true">
+                            <use href="#story-rose" x="-16" width="160" height="132"/>
+                            <g transform="translate(67 17) scale(.65)">
+                            <g class="star-brush" stroke-linejoin="round">
+                                <path d="M78 117L128 33" stroke="#443172" stroke-width="15" stroke-linecap="round"/>
+                                <path d="M78 117L128 33" stroke="#92e8ed" stroke-width="10" stroke-linecap="round"/>
+                                <path d="M81 109L115 53" stroke="#3865ac" stroke-width="5" stroke-linecap="round"/>
+                                <path d="M124 6L133 25 154 26 139 41 143 62 124 51 105 62 109 41 94 26 115 25Z" fill="#ffb843" stroke="#fff1a9" stroke-width="3"/>
+                                <use href="#ai-flare" transform="translate(124 35) scale(.82)"/>
+                            </g>
+                            </g>
+                            <use href="#ai-flare" transform="translate(102 10) scale(.65)"/>
+                            <use href="#ai-flare" transform="translate(143 85) scale(.48)"/>
+                        </svg>
+                        <span>一句话改图</span>
+                    </button>
+                </div>
+                <div class="ai-example">
+                    <span>示例</span>
+                    <strong>AI 根据文稿生成沙漠日落主题的幻灯片</strong>
+                    <button type="button" class="compare-light" hidden>看原图</button>
+                </div>
+            </section>
         </section>
         <section aria-labelledby="projects-heading">
             <div class="home-section">
@@ -152,7 +451,8 @@
                 <div class="project-filters">
                     <label class="project-search">
                         <span data-icon="search"></span>
-                        <input type="search" id="deck-search" placeholder="搜索项目" aria-label="搜索项目">
+                        <input type="search" id="deck-search" placeholder="搜索项目" aria-label="搜索项目" aria-keyshortcuts="/">
+                        <kbd aria-hidden="true">/</kbd>
                     </label>
                     <select id="deck-sort" aria-label="项目排序">
                         <option value="recent">最近更新</option>
@@ -235,6 +535,7 @@
                 <div id="page-header" class="page-header"></div>
                 <div class="preview-wrap">
                     <div id="preview" class="preview"></div>
+                    <svg class="empty-rover" viewBox="0 0 180 140" aria-hidden="true"><use href="#sky-rover"/></svg>
                 </div>
                 <div id="editor" class="editor"></div>
                 <div id="deck-cost" class="deck-cost"></div>
@@ -311,6 +612,27 @@
             </div>
         </div>
     </main>
+    <dialog id="launcher" aria-label="快捷操作">
+        <div class="launcher-head">
+            <span data-icon="search"></span>
+            <input id="command-query" role="combobox" aria-label="搜索快捷操作" aria-autocomplete="list" aria-expanded="true" aria-controls="command-list" autocomplete="off" autofocus>
+            <button type="button" class="ghost icon" id="command-close" aria-label="关闭"><span data-icon="close"></span></button>
+        </div>
+        <div id="command-list" role="listbox" aria-label="匹配结果"></div>
+        <div class="launcher-help">↑ ↓ 选择　↵ 执行　Esc 关闭</div>
+    </dialog>
+    <dialog id="screening" aria-label="放映预览">
+        <div id="screen-frame"></div>
+        <div id="screen-overview" hidden></div>
+        <div class="screen-controls">
+            <button type="button" id="screen-grid" aria-label="幻灯片总览" title="幻灯片总览 (G)" aria-pressed="false" aria-controls="screen-overview"><span data-icon="grid"></span></button>
+            <button type="button" id="screen-prev" aria-label="上一页" title="上一页 (←)"><span data-icon="chevron"></span></button>
+            <span id="screen-count" aria-live="polite"></span>
+            <button type="button" id="screen-next" aria-label="下一页" title="下一页 (→)"><span data-icon="chevron"></span></button>
+            <button type="button" id="screen-exit" aria-label="退出放映" title="退出放映 (Esc)" autofocus><span data-icon="close"></span></button>
+        </div>
+        <div id="screen-progress"></div>
+    </dialog>
     <dialog id="settings-dialog" aria-labelledby="settings-title">
         <form id="settings-form" class="settings-form">
             <div class="dialog-header">
@@ -391,6 +713,10 @@
                         <label>
                             <span class="theme-preview warm" aria-hidden="true"><span>Aa</span></span>
                             <input type="radio" name="theme" value="paper">暖纸
+                        </label>
+                        <label>
+                            <span class="theme-preview night" aria-hidden="true"><span>Aa</span></span>
+                            <input type="radio" name="theme" value="night">星夜
                         </label>
                     </div>
                 </section>

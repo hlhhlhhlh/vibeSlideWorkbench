@@ -1119,13 +1119,32 @@ public final class Main {
         Files.copy(path, exchange.getResponseBody());
     }
 
+    // Only these two public illustrations are loaded, once per server process.
+    private static final java.util.Map<String, byte[]> artwork = new java.util.HashMap<>();
+
+    private static synchronized byte[] illustration(String path) throws IOException {
+        byte[] cached = artwork.get(path);
+        if (cached != null) return cached;
+        try (var encoded = Main.class.getResourceAsStream("/web" + path + ".b64")) {
+            if (encoded == null) throw new Problem(404, "资源不存在。");
+            byte[] png = java.util.Base64.getMimeDecoder().decode(encoded.readAllBytes());
+            artwork.put(path, png);
+            return png;
+        }
+    }
+
     private static void staticFile(HttpExchange exchange, String path) throws IOException {
+        if (path.equals("/star-cloak.png") || path.equals("/sunlit-studio.png") || path.equals("/journeys.png")) {
+            exchange.getResponseHeaders().set("Cache-Control", "private, max-age=3600");
+            bytes(exchange, 200, "image/png", illustration(path));
+            return;
+        }
         String resource = path;
         String type = switch (path) {
             case "/import-example.json" -> "application/json";
             case "/" -> "text/html";
             case "/app.css", "/cloud.css" -> "text/css";
-            case "/app.js", "/theme.js", "/collaboration.js", "/trash.js", "/trash-preview.js",
+            case "/app.js", "/starry.js", "/theme.js", "/collaboration.js", "/trash.js", "/trash-preview.js",
                     "/trash-candidate.js", "/cloud.js", "/history.js", "/history-compare.js",
                     "/history-diff.js", "/statistics.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");
