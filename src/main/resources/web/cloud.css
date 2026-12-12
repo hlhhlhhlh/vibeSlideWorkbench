@@ -2,12 +2,17 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
     display: none;
 }
 
-#cloud-account-button[data-signed-in="true"] .label {
-    display: inline;
+#cloud-account-button[data-signed-in="true"] {
+    color: var(--success);
+    background: var(--success-soft);
+    border-color: transparent;
 }
 
 #cloud-dialog {
     width: min(860px, calc(100% - 32px));
+}
+html:not([data-cloud-configured="true"]) #cloud-dialog {
+    width: min(500px, calc(100% - 32px));
 }
 
 #cloud-sign-in-status {
@@ -31,7 +36,12 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
 }
 
 .cloud-account {
-    border-bottom: 1px solid var(--line);
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--surface-2);
+}
+.cloud-tools {
+    padding-top: 16px;
 }
 
 .cloud-account p {
@@ -41,6 +51,11 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
 
 .cloud-search {
     flex: 1 1 240px;
+    min-width: 0;
+}
+.cloud-search button {
+    color: var(--accent);
+    background: var(--accent-soft);
 }
 
 .cloud-search input {
@@ -73,8 +88,13 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
     flex-direction: column;
     min-width: 0;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
+}
+.cloud-card:hover, .cloud-card:focus-within {
+    border-color: var(--accent-line);
+    box-shadow: var(--shadow);
 }
 
 .cloud-card-preview {
@@ -93,7 +113,7 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
 
 .cloud-card-info {
     flex: 1;
-    padding: 8px 10px;
+    padding: 12px;
     overflow-wrap: anywhere;
 }
 
@@ -136,4 +156,13 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
     max-width: 100%;
     max-height: 220px;
     object-fit: contain;
+}
+#cloud-file::file-selector-button {
+    padding: 5px 10px;
+    border: 0;
+    border-radius: 6px;
+    margin-right: 12px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    cursor: pointer;
 }

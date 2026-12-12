@@ -60,8 +60,14 @@ function trashCandidateSource(candidate) {
     return { kind: candidate.root.kind, id: candidate.root.id, node: candidate.node };
 }
 
-function deleteTrashCandidate(candidate, control) {
-    if (trashUpdating || !window.confirm("永久删除" + candidate.title + "？此操作无法撤销。")) return;
+async function deleteTrashCandidate(candidate, control) {
+    if (trashUpdating) {
+        return;
+    }
+    const message = "「" + candidate.title + "」将被永久删除，此操作无法撤销。";
+    if (!await confirmAction("永久删除候选图？", message, "永久删除")) {
+        return;
+    }
     void updateTrash(control, "/trash/candidate/delete", trashCandidateSource(candidate), async () => {
         await candidate.onChange?.();
         toast("已永久删除" + candidate.title);

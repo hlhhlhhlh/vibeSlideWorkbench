@@ -3,7 +3,7 @@
     let theme = "light";
     try {
         const saved = localStorage.getItem("slidebranch-theme");
-        if (saved === "light" || saved === "paper") {
+        if (saved === "light" || saved === "paper" || saved === "night") {
             theme = saved;
         }
     } catch {

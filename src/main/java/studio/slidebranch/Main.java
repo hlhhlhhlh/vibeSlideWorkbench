@@ -580,6 +580,21 @@ public final class Main {
             created(exchange, new ProjectActions(studio).importDeck(input, user.newProjectOwner()));
             return true;
         }
+        if (method.equals("POST") && path.equals("/api/decks/import-pptx")) {
+            if (!user.local() || !exchange.getLocalAddress().getAddress().isLoopbackAddress()) {
+                throw new Problem(403, "请在安装了 Microsoft PowerPoint 的 Windows 电脑上打开本机工作台导入 PPTX。");
+            }
+            String title = queryValue(queryParameters(exchange), "title", "").strip();
+            if (title.isBlank()) {
+                title = "未命名演示稿";
+            }
+            if (title.codePointCount(0, title.length()) > 100) {
+                throw new Problem(400, "演示稿标题不能超过 100 字符。");
+            }
+            byte[] pptx = read(exchange, PowerPointImport.MAX_BYTES);
+            created(exchange, PowerPointImport.importDeck(new ProjectActions(studio), user.newProjectOwner(), title, pptx));
+            return true;
+        }
         if (method.equals("POST") && path.equals("/api/decks/import")) {
             var input = JsonParser.parseString(new String(read(exchange, 8 * 1024 * 1024), StandardCharsets.UTF_8));
             if (!input.isJsonObject()) {
@@ -1104,13 +1119,32 @@ public final class Main {
         Files.copy(path, exchange.getResponseBody());
     }
 
+    // Only these two public illustrations are loaded, once per server process.
+    private static final java.util.Map<String, byte[]> artwork = new java.util.HashMap<>();
+
+    private static synchronized byte[] illustration(String path) throws IOException {
+        byte[] cached = artwork.get(path);
+        if (cached != null) return cached;
+        try (var encoded = Main.class.getResourceAsStream("/web" + path + ".b64")) {
+            if (encoded == null) throw new Problem(404, "资源不存在。");
+            byte[] png = java.util.Base64.getMimeDecoder().decode(encoded.readAllBytes());
+            artwork.put(path, png);
+            return png;
+        }
+    }
+
     private static void staticFile(HttpExchange exchange, String path) throws IOException {
+        if (path.equals("/sunlit-studio.png") || path.equals("/journeys.png") || path.equals("/story-charms.png")) {
+            exchange.getResponseHeaders().set("Cache-Control", "private, max-age=3600");
+            bytes(exchange, 200, "image/png", illustration(path));
+            return;
+        }
         String resource = path;
         String type = switch (path) {
             case "/import-example.json" -> "application/json";
             case "/" -> "text/html";
             case "/app.css", "/cloud.css" -> "text/css";
-            case "/app.js", "/theme.js", "/collaboration.js", "/trash.js", "/trash-preview.js",
+            case "/app.js", "/starry.js", "/theme.js", "/collaboration.js", "/trash.js", "/trash-preview.js",
                     "/trash-candidate.js", "/cloud.js", "/history.js", "/history-compare.js",
                     "/history-diff.js", "/statistics.js" -> "text/javascript";
             default -> throw new Problem(404, "地址不存在。");

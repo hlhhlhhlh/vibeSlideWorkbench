@@ -60,14 +60,14 @@ class API:
         self.base = f"http://127.0.0.1:{port}/api"
         self.opener = opener
 
-    def request(self, path, data=None, *, status=200, binary=False, method=None):
+    def request(self, path, data=None, *, status=200, binary=False, method=None, timeout=15):
         headers = {"X-SlideBranch": "1"}
         if isinstance(data, dict):
             headers["Content-Type"] = "application/json"
             data = json.dumps(data).encode()
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            with self.opener.open(request, timeout=15) as response:
+            with self.opener.open(request, timeout=timeout) as response:
                 assert response.status == status, response.read()
                 return response.read() if binary else json.load(response)
         except urllib.error.HTTPError as error:
@@ -90,13 +90,13 @@ def invalid_workbook(workbook):
     return damaged.getvalue()
 
 
-def single_pixel_png():
+def single_pixel_png(rgb=(160, 0, 12)):
     def chunk(name, content):
         return (struct.pack(">I", len(content)) + name + content
                 + struct.pack(">I", zlib.crc32(name + content)))
     return (bytes.fromhex("89504e470d0a1a0a")
             + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(bytes((0, 160, 0, 12))))
+            + chunk(b"IDAT", zlib.compress(bytes((0, *rgb))))
             + chunk(b"IEND", b""))
 
 

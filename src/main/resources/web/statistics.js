@@ -2,6 +2,7 @@
 
 const statisticsDialog = $("statistics-dialog");
 const statisticsFilter = $("statistics-filter");
+const statisticsSubmit = statisticsFilter.querySelector("button[type=submit]");
 const statisticsDownload = $("statistics-download");
 const statisticsFrom = $("statistics-from");
 const statisticsUntil = $("statistics-until");
@@ -29,12 +30,14 @@ statisticsFilter.onsubmit = (event) => {
 
 statisticsFilter.oninput = () => {
     statisticsRequest++;
+    setPending(statisticsSubmit, false);
     statisticsDownload.hidden = true;
     statisticsStatus.textContent = "点击「筛选」更新报表。";
 };
 
 async function loadProjectStatistics() {
     const request = ++statisticsRequest;
+    setPending(statisticsSubmit, true);
     const path = "/decks/" + statisticsDeck + "/statistics";
     const params = new URLSearchParams({ from: statisticsFrom.value, until: statisticsUntil.value });
     statisticsStatus.textContent = "正在读取统计数据…";
@@ -50,6 +53,10 @@ async function loadProjectStatistics() {
     } catch (error) {
         if (request === statisticsRequest && statisticsDialog.open) {
             statisticsStatus.textContent = error.message;
+        }
+    } finally {
+        if (request === statisticsRequest) {
+            setPending(statisticsSubmit, false);
         }
     }
 }

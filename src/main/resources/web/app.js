@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = {
+    decks: [],
     deck: null,
     slide: null,
     node: null,
@@ -48,12 +49,31 @@ function element(tag, text, style) {
 }
 
 const icons = {
+    play: "M6 4l13 8-13 8Z",
+    key: "M14 13a5.5 5.5 0 1 0-3-3L3 18v3h4v-3h3v-2l4-3ZM17 7h.01",
+    layers: "M3 7l9-4 9 4-9 4-9-4ZM3 12l9 4 9-4M3 17l9 4 9-4",
+    eye: "M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+    eyeOff: "M3 3l18 18M9 5q7-2 13 7l-3 4M5 8l-3 4q6 9 13 7m-6-9a3 3 0 0 0 5 5",
+    chart: "M4 3v17h17M9 15v-4m5 4V5m5 10V8",
+    sheet: "M3 4h18v16H3ZM3 9h18M3 14h18M10 9v11",
+    success: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7.5 12l3 3 6-6",
+    error: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9l6 6M15 9l-6 6",
+    warning: "M10 4a2.3 2.3 0 0 1 4 0l8 14a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3ZM12 9v4m0 4h.01",
     settings: "M3 7h7m4 0h7M3 17h11m4 0h3M10 4v6m4 4v6",
     branch: "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9",
     deck: "M3 4h18v12H3zM8 20h8M12 16v4",
     plus: "M12 5v14M5 12h14",
+    cloud: "M6 19a5 5 0 0 1-1-9.9 7 7 0 0 1 13.6 1A4.5 4.5 0 0 1 18 19Z",
+    user: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
+    invite: "M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21a7 7 0 0 1 14 0m3-14v6m-3-3h6",
+    save: "M4 3h12l5 5v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 3v6h7V3M7 21v-7h10v7",
+    search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5",
+    grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    list: "M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5",
+    chevron: "M6 9l6 6 6-6",
+    text: "M4 7V4h16v3M12 4v16M8 20h8",
     palette: "M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.9 1.2-1.8-.5-1-.1-2.2 1.1-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10ZM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01",
-    download: "M12 3v12M7 10l5 5 5-5M5 21h14",
+    download: "M12 3v12M7 10l5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     trash: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3",
     close: "M6 6l12 12M18 6 6 18",
     up: "M12 19V5M6 11l6-6 6 6",
@@ -62,7 +82,7 @@ const icons = {
     rename: "M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4",
     edit: "M4 20h4L19 9l-4-4L4 16v4Z",
     sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z",
-    upload: "M12 21V9M7 14l5-5 5 5M5 3h14",
+    upload: "M12 16V3M7 8l5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     check: "M5 12l5 5 9-10",
     image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01",
     mail: "M3 5h18v14H3zM3 6l9 7 9-7",
@@ -73,11 +93,15 @@ const icons = {
     home: "M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5",
     theme: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M12 8h5M12 12h7M12 16h5"
 };
-const themes = { light: "简洁", paper: "暖纸" };
+const themes = { light: "简洁", paper: "暖纸", night: "星夜" };
+function nextTheme(current) {
+    const names = Object.keys(themes);
+    return names[(names.indexOf(current) + 1) % names.length];
+}
 
 function applyTheme(name, remember) {
     document.documentElement.dataset.theme = name;
-    const next = name === "light" ? "paper" : "light";
+    const next = nextTheme(name);
     $("theme-label").textContent = themes[name];
     $("theme-button").title = "主题：" + themes[name] + "，点击切换为" + themes[next];
     $("theme-button").setAttribute("aria-label", $("theme-button").title);
@@ -156,30 +180,74 @@ async function api(path, method = "GET", data) {
     return result;
 }
 
-function toast(message) {
+function showError(error) {
+    toast(error.message, "error");
+}
+
+function toast(message, type = "success") {
     clearTimeout(toastTimer);
-    const container = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
-    container.append($("toast"));
-    $("toast").textContent = message;
-    $("toast").hidden = false;
+    const focusedDialog = document.activeElement?.closest("dialog[open]");
+    const container = focusedDialog ?? document.querySelector("dialog[open]") ?? document.body;
+    const notice = $("toast");
+    container.append(notice);
+    notice.dataset.type = type;
+    notice.replaceChildren(icon(type), element("span", message));
+    notice.hidden = false;
     toastTimer = setTimeout(() => {
-        $("toast").hidden = true;
+        notice.hidden = true;
     }, 4800);
 }
 
-async function act(action) {
+// 等待确认期间，原弹窗留在下层，取消后由浏览器还原焦点。
+function confirmAction(title, message, label, tone = "danger") {
+    const dialog = $("confirm-dialog");
+    if (dialog.open) {
+        return Promise.resolve(false);
+    }
+    let symbol = "trash";
+    if (tone === "restore") {
+        symbol = "restore";
+    } else if (tone === "danger") {
+        symbol = "warning";
+    }
+    dialog.querySelector(".dialog-mark").replaceChildren(icon(symbol));
+    dialog.dataset.tone = tone;
+    $("confirm-title").textContent = title;
+    $("confirm-message").textContent = message;
+    $("confirm-accept").textContent = label;
+    const currentRoute = location.hash;
+    dialog.returnValue = "";
+    return new Promise((resolve) => {
+        dialog.addEventListener("close", () => {
+            resolve(dialog.returnValue === "accept" && currentRoute === location.hash);
+        }, { once: true });
+        dialog.showModal();
+    });
+}
+
+function setPending(control, pending) {
+    if (control) {
+        control.disabled = pending;
+        control.setAttribute("aria-busy", String(pending));
+    }
+}
+
+async function act(action, control) {
     if (state.busy) {
         return;
     }
     state.busy = true;
+    setPending(control, true);
     try {
         await action();
         await refresh(true);
     } catch (error) {
-        toast(error.message);
-        // 例如页面要求已在别处更新（409），刷新后用户可以直接重新提交
-        await refresh(true).catch(() => {});
+        toast(error.message, "error");
+        await refresh(true).catch(() => {
+            // 保留原操作的错误提示。
+        });
     } finally {
+        setPending(control, false);
         state.busy = false;
     }
 }
@@ -199,57 +267,120 @@ async function loadHome() {
     if (state.deck !== null) {
         return;
     }
+    state.decks = result.decks;
+    renderProjects();
+}
+
+function renderProjects() {
     const grid = $("deck-grid");
+    const query = $("deck-search").value.trim().toLowerCase();
+    const decks = state.decks.filter((deck) => {
+        return deck.title.toLowerCase().includes(query);
+    });
+    const sort = $("deck-sort").value;
+    decks.sort((a, b) => {
+        if (sort === "title") {
+            return a.title.localeCompare(b.title, "zh-CN", { numeric: true });
+        }
+        if (sort === "pages") {
+            return b.slide_count - a.slide_count;
+        }
+        return b.updated_at.localeCompare(a.updated_at);
+    });
+    $("deck-count").textContent = String(decks.length);
+    $("home-empty").hidden = state.decks.length > 0;
     grid.replaceChildren();
-    $("deck-count").textContent = result.decks.length ? String(result.decks.length) : "";
-    if (result.decks.length === 0) {
-        const empty = element("div", undefined, "empty-content home-empty");
-        empty.append(emptyIcon("deck"), element("h2", "还没有项目"),
-            element("p", "点「新增项目」创建第一套演示稿。", "empty-summary"));
+    if (decks.length === 0 && state.decks.length > 0) {
+        const empty = element("div", undefined, "project-placeholder");
+        const reset = button("清除搜索", () => {
+            $("deck-search").value = "";
+            renderProjects();
+            $("deck-search").focus();
+        }, "ghost");
+        empty.append(emptyIcon("search"), element("h3", "没有匹配的项目"), reset);
         grid.append(empty);
     }
-    for (const deck of result.decks) {
-        const card = element("div", undefined, "deck-card");
-        const open = element("a", undefined, "deck-open");
-        open.href = "#/deck/" + deck.id;
-        if (deck.cover_node_id !== null) {
-            open.append(picture(deck.cover_node_id, "thumb", true));
-        } else {
-            open.append(element("span", deck.slide_count ? "第一页未采用图片" : "空白项目", "thumb"));
-        }
-        const info = element("span", undefined, "deck-info");
-        info.append(element("strong", deck.title),
-            element("small", deck.slide_count + " 页 · " + formatBytes(deck.storage.total_bytes) + " · 更新于 " + formatTime(deck.updated_at)));
-        open.append(info);
-        card.append(open);
-        if (deck.access === "owner") {
-            const remove = button(undefined, () => deleteDeck(deck), "icon danger deck-delete", false, "trash");
-            remove.title = "删除项目";
-            remove.setAttribute("aria-label", "删除项目「" + deck.title + "」");
-            card.append(remove);
-        } else {
-            info.append(element("small", deck.access === "viewer" ? "共享 · 仅查看" : "共享 · 可编辑"));
-        }
-        grid.append(card);
+    for (const deck of decks) {
+        grid.append(projectCard(deck));
     }
 }
 
-function deleteDeck(deck) {
-    if (!window.confirm("将项目「" + deck.title + "」移入回收站？页面、图片和导出记录会一并保留到期。")) {
+function projectCard(deck) {
+    const card = element("div", undefined, "deck-card");
+    const open = element("a", undefined, "deck-open");
+    open.href = "#/deck/" + deck.id;
+    open.title = deck.title;
+    const cover = element("span", undefined, "deck-cover");
+    if (deck.cover_node_id !== null) {
+        cover.append(picture(deck.cover_node_id, "thumb", true));
+    } else {
+        const placeholder = element("span", undefined, "thumb");
+        let caption = "空白项目";
+        if (deck.slide_count > 0) {
+            caption = "首页未采用图片";
+        }
+        placeholder.dataset.palette = deck.id % 4;
+        const title = element("span", deck.title, "poster-title");
+        title.setAttribute("aria-hidden", "true");
+        placeholder.append(title, element("span", caption, "poster-caption"));
+        cover.append(placeholder);
+    }
+    const info = element("span", undefined, "deck-info");
+    info.append(element("strong", deck.title),
+        element("small", deck.slide_count + " 页 · " + formatBytes(deck.storage.total_bytes), "deck-size"),
+        element("small", "更新于 " + formatTime(deck.updated_at), "deck-time"));
+    open.append(cover, info);
+    card.append(open);
+    if (deck.access === "owner") {
+        const remove = button(undefined, () => {
+            deleteDeck(deck);
+        }, "icon danger deck-delete", false, "trash");
+        remove.title = "删除项目";
+        remove.setAttribute("aria-label", "删除项目「" + deck.title + "」");
+        card.append(remove);
+    } else {
+        let role = "可编辑";
+        if (deck.access === "viewer") {
+            role = "仅查看";
+        }
+        cover.append(element("small", "共享 · " + role, "shared-label"));
+    }
+    return card;
+}
+
+function setProjectView(list) {
+    const grid = $("deck-grid");
+    const before = new Map();
+    if (!reducedMotion.matches && grid.classList.contains("list-view") !== list) {
+        for (const card of grid.children) before.set(card, card.getBoundingClientRect());
+    }
+    $("deck-grid").classList.toggle("list-view", list);
+    for (const [card, rect] of before) {
+        const next = card.getBoundingClientRect();
+        if (next.top > innerHeight || next.bottom < 0 || !card.animate) continue;
+        card.animate([{ translate: (rect.left - next.left) + "px " + (rect.top - next.top) + "px", opacity: .35 },
+            { translate: "0 0", opacity: 1 }], { duration: 320, easing: "cubic-bezier(.2,.75,.25,1)" });
+    }
+    $("grid-view").setAttribute("aria-pressed", String(!list));
+    $("list-view").setAttribute("aria-pressed", String(list));
+}
+
+async function deleteDeck(deck) {
+    const message = "「" + deck.title + "」的页面、图片和导出记录会一起移入回收站，保留期内可以恢复。";
+    if (!await confirmAction("将项目移入回收站？", message, "移入回收站", "trash")) {
         return;
     }
-    void (async () => {
-        try {
-            await api("/decks/" + deck.id, "DELETE");
-            toast("已将「" + deck.title + "」移入回收站");
-        } catch (error) {
-            toast(error.message);
-        }
-        await loadHome().catch((error) => toast(error.message));
-    })();
+    try {
+        await api("/decks/" + deck.id, "DELETE");
+        toast("已将「" + deck.title + "」移入回收站");
+        await loadHome();
+    } catch (error) {
+        toast(error.message, "error");
+    }
 }
 
 function showView(name) {
+    $("screening").close();
     document.body.dataset.view = name;
     $("home").hidden = name !== "home";
     $("workspace").hidden = name !== "deck";
@@ -269,7 +400,7 @@ function route() {
     if (match) {
         showView("deck");
         openDeck(Number(match[1])).catch((error) => {
-            toast(error.message);
+            toast(error.message, "error");
             location.hash = "#/";
         });
         return;
@@ -277,7 +408,7 @@ function route() {
     showView("home");
     clearDeckState();
     document.title = "SlideBranch · 演示稿工作台";
-    void loadHome().catch((error) => toast(error.message));
+    void loadHome().catch(showError);
 }
 
 function clearDeckState() {
@@ -353,7 +484,12 @@ async function refresh(force = false) {
     }
 }
 
-function askName(heading, value, action) {
+function askName({ heading, label, hint, submit, symbol }, value, action) {
+    $("name-mark").replaceChildren(icon(symbol));
+    $("name-label").textContent = label;
+    $("name-hint").textContent = hint;
+    $("name-submit").textContent = submit;
+    $("name-input").placeholder = "输入" + label;
     nameAction = action;
     $("name-heading").textContent = heading;
     $("name-input").value = value;
@@ -362,7 +498,13 @@ function askName(heading, value, action) {
 }
 
 function createDeck() {
-    askName("新建演示稿", "", async (title) => {
+    askName({
+        heading: "新建项目",
+        label: "项目名称",
+        hint: "从一份空白演示稿开始。",
+        submit: "创建项目",
+        symbol: "plus"
+    }, "", async (title) => {
         const result = await api("/decks", "POST", { title });
         location.hash = "#/deck/" + result.id;
     });
@@ -467,7 +609,7 @@ function setLibraryOpen(open) {
     $("workspace").classList.toggle("library-open", open);
     $("library-button").setAttribute("aria-pressed", String(open));
     if (open) {
-        void loadLibrary().catch((error) => toast(error.message));
+        void loadLibrary().catch(showError);
     }
 }
 
@@ -484,7 +626,7 @@ function renderLibrary() {
     for (const tag of ["", ...tags]) {
         const chip = button(tag || "全部", () => {
             state.library.tag = tag;
-            void loadLibrary().catch((error) => toast(error.message));
+            void loadLibrary().catch(showError);
         }, "chip");
         chip.setAttribute("aria-pressed", String(state.library.tag === tag));
         filter.append(chip);
@@ -598,7 +740,7 @@ function saveText() {
 }
 
 function selectSlide(slide) {
-    void saveText().catch((error) => toast(error.message));
+    void saveText().catch(showError);
     state.slide = slide.id;
     state.node = defaultNode(slide);
     render();
@@ -773,6 +915,78 @@ function bindDrag(card, slide, index) {
     };
 }
 
+// 放映只读取已采用的版本，不改变编辑器里当前查看的候选图。
+function startScreening(index) {
+    const dialog = $("screening");
+    const frame = $("screen-frame");
+    const pages = state.data.slides.map(slide => slide.selected_node_id);
+    const overview = $("screen-overview");
+    const toggle = $("screen-grid");
+    function setOverview(open) {
+        if (open && !overview.childElementCount) {
+            pages.forEach((id, i) => {
+                const tile = button(undefined, () => {
+                    showPage(i);
+                    setOverview(false);
+                }, "screen-tile");
+                tile.setAttribute("aria-label", "第 " + (i + 1) + " 页");
+                tile.append(id == null ? element("span", "未生成") : picture(id, "thumb", true),
+                    element("small", String(i + 1)));
+                overview.append(tile);
+            });
+        }
+        overview.hidden = !open;
+        frame.hidden = open;
+        toggle.setAttribute("aria-pressed", String(open));
+        if (open) {
+            overview.children[index].setAttribute("aria-current", "page");
+            overview.children[index].focus();
+        }
+        else toggle.focus();
+    }
+    toggle.onclick = () => setOverview(overview.hidden);
+    function showPage(page) {
+        if (page < 0 || page >= pages.length) return;
+        overview.children[index]?.removeAttribute("aria-current");
+        index = page;
+        overview.children[index]?.setAttribute("aria-current", "page");
+        if (!overview.hidden) overview.children[index].focus();
+        const id = pages[index];
+        if (id == null) {
+            frame.replaceChildren(element("p", "第 " + (index + 1) + " 页尚未采用图片"));
+        } else {
+            const image = picture(id, "screen-image");
+            image.alt = "第 " + (index + 1) + " 页";
+            image.onerror = () => image.replaceWith(element("p", "图片加载失败"));
+            frame.replaceChildren(image);
+        }
+        $("screen-count").textContent = (index + 1) + " / " + pages.length;
+        $("screen-progress").style.transform = "scaleX(" + ((index + 1) / pages.length) + ")";
+        $("screen-prev").disabled = index === 0;
+        $("screen-next").disabled = index === pages.length - 1;
+    }
+    $("screen-prev").onclick = () => showPage(index - 1);
+    $("screen-next").onclick = () => showPage(index + 1);
+    $("screen-exit").onclick = () => dialog.close();
+    dialog.onkeydown = event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key.toLowerCase() === "g" && !event.repeat) toggle.click();
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            event.preventDefault();
+            showPage(index + (event.key === "ArrowRight" ? 1 : -1));
+        }
+    };
+    dialog.onclose = () => {
+        frame.replaceChildren();
+        overview.replaceChildren();
+        overview.hidden = true;
+        frame.hidden = false;
+        toggle.setAttribute("aria-pressed", "false");
+    };
+    showPage(index);
+    dialog.showModal();
+}
+
 function renderStage(slide, index, count, viewed) {
     const header = $("page-header");
     const preview = $("preview");
@@ -797,9 +1011,12 @@ function renderStage(slide, index, count, viewed) {
     const up = button("上移", () => act(() => api(path + "/move", "POST", { direction: "up" })), "ghost", index === 0, "up");
     const down = button("下移", () => act(() => api(path + "/move", "POST", { direction: "down" })), "ghost", index === count - 1, "down");
     const insert = button("在后面新建页", () => addSlide(slide.id), "ghost", false, "insert");
-    const remove = button("删除", () => {
-        if (window.confirm("将第 " + (index + 1) + " 页和其中的图片移入回收站？")) {
-            void act(() => api(path, "DELETE"));
+    const remove = button("删除", async () => {
+        const message = "第 " + (index + 1) + " 页和其中的图片将一起移入回收站，保留期内可以恢复。";
+        if (await confirmAction("移除这一页？", message, "移入回收站", "trash")) {
+            await act(async () => {
+                await api(path, "DELETE");
+            });
         }
     }, "ghost danger", false, "trash");
     for (const item of [up, down, insert, remove]) {
@@ -811,14 +1028,20 @@ function renderStage(slide, index, count, viewed) {
     actions.append(toolbar);
     const title = element("div", undefined, "page-title");
     title.append(element("span", (index + 1) + " / " + count, "page-number"), element("h1", "第 " + (index + 1) + " 页"));
+    const play = button("放映", () => startScreening(index), "screen-start", false, "play");
+    play.title = "从当前页放映已采用的图片";
+    title.append(play);
     header.append(title);
     if (canEditProject()) header.append(actions);
     else header.append(element("span", "仅查看", "muted"));
     if (!viewed) {
         const empty = element("div", undefined, "empty-content");
+        let hint = "项目成员还未为这一页添加图片。";
+        if (canEditProject()) {
+            hint = "填写页面文字来生成图片，或直接上传一张图片。";
+        }
         empty.append(emptyIcon("image"), element("h2", "还没有图片"),
-            element("p", canEditProject() ? "在右侧写下这页的文字，点「生成图片」，或上传一张图片。"
-                : "项目成员还未为这一页添加图片。", "empty-summary"));
+            element("p", hint, "empty-summary"));
         preview.append(empty);
         return;
     }
@@ -896,7 +1119,7 @@ function renderEditor(editor, slide, viewed) {
         event.preventDefault();
         const instruction = prompt.value.trim();
         if (!instruction) {
-            toast("写下要修改的内容");
+            toast("写下要修改的内容", "warning");
             prompt.focus();
             return;
         }
@@ -1036,16 +1259,105 @@ for (const slot of document.querySelectorAll("[data-icon]")) {
 }
 applyTheme(document.documentElement.dataset.theme in themes ? document.documentElement.dataset.theme : "light", false);
 $("theme-button").onclick = () => {
-    applyTheme(document.documentElement.dataset.theme === "paper" ? "light" : "paper", true);
+    const change = () => applyTheme(nextTheme(document.documentElement.dataset.theme), true);
+    if (!document.startViewTransition || reducedMotion.matches) return change();
+    const rect = $("theme-button").getBoundingClientRect();
+    document.documentElement.style.setProperty("--theme-origin",
+        (rect.left + rect.width / 2) + "px " + (rect.top + rect.height / 2) + "px");
+    document.startViewTransition(change);
 };
+const settingsNav = document.querySelector(".settings-nav");
+const settingsTabs = Array.from(settingsNav.querySelectorAll("[role=tab]"));
+const compactSettings = window.matchMedia("(max-width: 700px)");
+function updateSettingsOrientation() {
+    let orientation = "vertical";
+    if (compactSettings.matches) {
+        orientation = "horizontal";
+    }
+    settingsNav.setAttribute("aria-orientation", orientation);
+}
+compactSettings.addEventListener("change", updateSettingsOrientation);
+updateSettingsOrientation();
+const sizeOptions = document.querySelectorAll(".size-options button");
+
+function selectSettingsTab(selected) {
+    for (const tab of settingsTabs) {
+        const active = tab === selected;
+        tab.setAttribute("aria-selected", String(active));
+        $(tab.getAttribute("aria-controls")).hidden = !active;
+        tab.tabIndex = -1;
+        if (active) {
+            tab.tabIndex = 0;
+        }
+    }
+}
+
+for (const [index, tab] of settingsTabs.entries()) {
+    tab.onclick = () => {
+        selectSettingsTab(tab);
+    };
+    tab.onkeydown = (event) => {
+        const count = settingsTabs.length;
+        const next = {
+            ArrowUp: (index + count - 1) % count,
+            ArrowLeft: (index + count - 1) % count,
+            ArrowDown: (index + 1) % count,
+            ArrowRight: (index + 1) % count,
+            Home: 0,
+            End: count - 1
+        }[event.key];
+        if (next !== undefined) {
+            event.preventDefault();
+            selectSettingsTab(settingsTabs[next]);
+            settingsTabs[next].focus();
+        }
+    };
+}
+
+function updateSizeOptions() {
+    for (const option of sizeOptions) {
+        option.setAttribute("aria-pressed", String($("settings-size").value === option.dataset.size));
+    }
+}
+
+for (const option of sizeOptions) {
+    option.onclick = () => {
+        $("settings-size").value = option.dataset.size;
+        updateSizeOptions();
+    };
+}
+$("settings-size").oninput = updateSizeOptions;
+
+function revealKey(visible) {
+    const control = $("reveal-key");
+    control.setAttribute("aria-pressed", String(visible));
+    if (visible) {
+        $("settings-key").type = "text";
+        control.title = "隐藏输入的密钥";
+        control.replaceChildren(icon("eyeOff"));
+    } else {
+        $("settings-key").type = "password";
+        control.title = "显示输入的密钥";
+        control.replaceChildren(icon("eye"));
+    }
+}
+$("reveal-key").onclick = () => {
+    revealKey($("settings-key").type === "password");
+};
+
 const openSettings = async () => {
     try {
         const settings = await api("/settings");
         $("settings-form").reset();
+        selectSettingsTab($("service-tab"));
+        $("settings-form").elements.theme.value = document.documentElement.dataset.theme;
+        revealKey(false);
+        $("reveal-key").disabled = false;
         $("settings-key").disabled = false;
-        $("settings-model").value = settings.model;
-        $("settings-size").value = settings.size;
-        $("settings-concurrency").value = settings.generationConcurrency;
+        $("settings-model").defaultValue = settings.model;
+        $("settings-size").defaultValue = settings.size;
+        updateSizeOptions();
+        $("settings-concurrency").defaultValue = settings.generationConcurrency;
         $("settings-remove-row").hidden = !settings.savedKey;
         let hint = "输入密钥后，将使用当前 Windows 账户加密保存。";
         if (settings.savedKey) {
@@ -1059,20 +1371,156 @@ const openSettings = async () => {
         $("settings-key-state").textContent = hint;
         $("settings-dialog").showModal();
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
     }
 };
 $("settings-button").onclick = openSettings;
-$("home-settings").onclick = openSettings;
+$("deck-search").oninput = renderProjects;
+document.addEventListener("keydown", event => {
+    if (event.key !== "/" || event.ctrlKey || event.altKey || event.metaKey || event.isComposing ||
+        $("home").hidden || document.querySelector("dialog[open]") ||
+        event.target.closest("input, textarea, select, [contenteditable]")) return;
+    event.preventDefault();
+    $("deck-search").select();
+});
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function setupLauncher() {
+    const dialog = $("launcher");
+    const input = $("command-query");
+    const list = $("command-list");
+    const actions = [
+        ["home-new", "新建项目"], ["import-deck", "导入文稿"], ["home-trash", "回收站"],
+        ["home-link", "返回工作台", "home"], ["add-slide", "添加页面"], ["library-button", "素材库"],
+        ["style-button", "项目风格"], ["history-button", "版本历史"], ["exports-button", "导出"],
+        ["cloud-button", "云端图库"], ["theme-button", "切换主题"], ["settings-button", "设置"]
+    ];
+    let selected;
+    function select(row) {
+        selected?.setAttribute("aria-selected", "false");
+        selected = row;
+        if (!row) return input.removeAttribute("aria-activedescendant");
+        row.setAttribute("aria-selected", "true");
+        input.setAttribute("aria-activedescendant", row.id);
+        row.scrollIntoView({ block: "nearest" });
+    }
+    function render() {
+        list.replaceChildren();
+        const query = input.value.trim().toLowerCase();
+        function add(label, glyph, group, run) {
+            if (!label.toLowerCase().includes(query)) return;
+            const row = element("div", undefined, "command-row");
+            row.id = "command-" + list.childElementCount;
+            row.setAttribute("role", "option");
+            row.append(icon(glyph), element("span", label), element("small", group));
+            row.onpointermove = () => { if (selected !== row) select(row); };
+            row.onclick = () => {
+                dialog.close();
+                run();
+            };
+            list.append(row);
+        }
+        for (const [id, name, glyph] of actions) {
+            const target = $(id);
+            if (target.disabled || !target.getClientRects().length || (id === "home-link" && !$("home").hidden)) continue;
+            add(name, glyph || target.querySelector("[data-icon]")?.dataset.icon || "sparkle", "操作", () => target.click());
+        }
+        if (!$("home").hidden) {
+            for (const deck of state.decks) {
+                add(deck.title, "deck", deck.slide_count + " 页", () => { location.hash = "#/deck/" + deck.id; });
+            }
+        }
+        select(list.firstElementChild);
+        if (!selected) list.append(element("p", "没有匹配结果"));
+    }
+    input.oninput = render;
+    input.onkeydown = event => {
+        if (event.isComposing || !selected) return;
+        if (event.key === "Enter") selected.click();
+        else if (event.key === "ArrowDown") select(selected.nextElementSibling || list.firstElementChild);
+        else if (event.key === "ArrowUp") select(selected.previousElementSibling || list.lastElementChild);
+        else return;
+        event.preventDefault();
+    };
+    $("commands").onclick = () => {
+        input.value = "";
+        input.placeholder = $("home").hidden ? "搜索操作…" : "搜索项目或操作…";
+        dialog.showModal();
+        render();
+    };
+    $("command-close").onclick = () => dialog.close();
+    window.addEventListener("hashchange", () => dialog.close());
+    document.addEventListener("keydown", event => {
+        if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" ||
+            event.altKey || event.shiftKey || event.isComposing || document.querySelector("dialog[open]")) return;
+        event.preventDefault();
+        $("commands").click();
+    });
+}
+setupLauncher();
+const banner = document.querySelector(".home-head");
+const motionToggle = $("motion-toggle");
+motionToggle.onclick = () => {
+    const paused = banner.classList.toggle("paused");
+    motionToggle.title = paused ? "播放横幅动画" : "暂停横幅动画";
+    motionToggle.setAttribute("aria-label", motionToggle.title);
+};
+document.addEventListener("click", event => {
+    const target = event.target.closest("button");
+    if (!target || reducedMotion.matches || !target.animate) return;
+    target.animate([{ scale: ".95" }, { scale: "1.025", offset: .66 }, { scale: "1" }],
+        { duration: 240, easing: "ease-out" });
+}, true);
+$("deck-sort").onchange = renderProjects;
+$("grid-view").onclick = () => {
+    setProjectView(false);
+};
+$("list-view").onclick = () => {
+    setProjectView(true);
+};
+const templates = $("templates");
+document.addEventListener("click", (event) => {
+    if (!templates.contains(event.target) || event.target.closest("a")) {
+        templates.open = false;
+    }
+});
+templates.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+        templates.open = false;
+        templates.querySelector("summary").focus();
+    }
+});
 $("settings-remove").onchange = () => {
+    revealKey(false);
+    $("reveal-key").disabled = $("settings-remove").checked;
     $("settings-key").disabled = $("settings-remove").checked;
     $("settings-key").value = "";
 };
 $("settings-dialog").onclose = () => {
     $("settings-key").value = "";
+    revealKey(false);
 };
+// 先打开含错误字段的选项卡，再让浏览器显示校验提示。
+$("settings-form").noValidate = true;
 $("settings-form").onsubmit = (event) => {
     event.preventDefault();
+    const invalid = event.currentTarget.querySelector("input:invalid");
+    if (invalid) {
+        const panel = invalid.closest("[role=tabpanel]");
+        selectSettingsTab($(panel.getAttribute("aria-labelledby")));
+        invalid.reportValidity();
+        return;
+    }
+    const theme = event.currentTarget.elements.theme.value;
+    const serviceChanged = ["settings-key", "settings-model", "settings-size", "settings-concurrency"].some((id) => {
+        return $(id).value !== $(id).defaultValue;
+    });
+    if (!serviceChanged && !$("settings-remove").checked) {
+        applyTheme(theme, true);
+        $("settings-dialog").close();
+        toast("工作台设置已保存");
+        return;
+    }
     void act(async () => {
         const result = await api("/settings", "POST", {
             key: $("settings-key").value,
@@ -1082,9 +1530,10 @@ $("settings-form").onsubmit = (event) => {
             removeKey: $("settings-remove").checked
         });
         updateMode(result);
+        applyTheme(theme, true);
         $("settings-dialog").close();
-        toast("绘图设置已保存");
-    });
+        toast("工作台设置已保存");
+    }, event.submitter);
 };
 $("home-new").onclick = createDeck;
 $("text-form").oninput = () => {
@@ -1093,14 +1542,14 @@ $("text-form").oninput = () => {
 // 页面文字在离开输入区时自动保存
 $("text-form").addEventListener("focusout", (event) => {
     if (!event.currentTarget.contains(event.relatedTarget)) {
-        void saveText().catch((error) => toast(error.message));
+        void saveText().catch(showError);
     }
 });
 $("text-form").onsubmit = (event) => {
     event.preventDefault();
     const text = readText();
     if (!text.content.trim() && !text.required_text.trim()) {
-        toast("先写下这页的内容");
+        toast("先写下这页的内容", "warning");
         $("text-content").focus();
         return;
     }
@@ -1135,7 +1584,8 @@ $("style-form").onsubmit = (event) => {
     void act(async () => {
         await api("/decks/" + state.deck + "/style", "POST", { style: $("deck-style").value });
         $("style-dialog").close();
-    });
+        toast("项目风格已保存");
+    }, event.submitter);
 };
 $("library-button").onclick = () => setLibraryOpen(!state.library.open);
 $("library-close").onclick = () => setLibraryOpen(false);
@@ -1165,7 +1615,7 @@ $("library-upload").onsubmit = (event) => {
         return;
     }
     if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
-        toast("最多 20 个标签，每个标签不超过 40 个字符");
+        toast("最多 20 个标签，每个标签不超过 40 个字符", "warning");
         return;
     }
     const params = new URLSearchParams({ name: $("library-name").value.trim() });
@@ -1185,13 +1635,13 @@ $("library-search").oninput = () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
         state.library.query = $("library-search").value.trim();
-        void loadLibrary().catch((error) => toast(error.message));
+        void loadLibrary().catch(showError);
     }, 250);
 };
 $("add-slide").onclick = () => addSlide();
 window.addEventListener("hashchange", () => {
     if ($("text-form").dataset.slide) {
-        void saveText().catch((error) => toast(error.message));
+        void saveText().catch(showError);
     }
     route();
 });
@@ -1202,7 +1652,7 @@ $("name-form").onsubmit = (event) => {
     void act(async () => {
         await action(title);
         $("name-dialog").close();
-    });
+    }, event.submitter);
 };
 $("exports-button").onclick = () => {
     $("export-workbook").hidden = !state.data?.slides.length;
@@ -1210,7 +1660,12 @@ $("exports-button").onclick = () => {
     $("exports-dialog").showModal();
 };
 for (const format of ["pptx", "pdf"]) {
-    $("export-" + format).onclick = () => act(() => api("/decks/" + state.deck + "/exports", "POST", { format }));
+    const control = $("export-" + format);
+    control.onclick = () => {
+        void act(async () => {
+            await api("/decks/" + state.deck + "/exports", "POST", { format });
+        }, control);
+    };
 }
 for (const item of document.querySelectorAll("[data-close]")) {
     item.onclick = () => $(item.dataset.close).close();
@@ -1372,7 +1827,7 @@ $("generate-all").onclick = () => {
     if (!state.data || state.data.slides.length === 0) {
         return;
     }
-    void saveText().catch((error) => toast(error.message));
+    void saveText().catch(showError);
     countPicker($("batch-count"), () => state.batchCount, (value) => {
         state.batchCount = value;
         storeCount("slidebranch-batch-count", value);
@@ -1386,24 +1841,44 @@ $("batch-form").onsubmit = (event) => {
     event.preventDefault();
     const deck = state.deck;
     const count = state.batchCount;
-    $("batch-dialog").close();
     void act(async () => {
         await saveText();
         const result = await api("/decks/" + deck + "/generate", "POST", { count });
         state.batch = { deck, jobs: result.jobs };
         watchJobs(result.jobs);
-    });
+        $("batch-dialog").close();
+    }, event.submitter);
 };
 
 // ---------- 导入文稿 ----------
-$("import-deck").onclick = () => $("import-file").click();
+$("import-deck").onclick = () => {
+    $("import-file").click();
+};
 $("import-file").onchange = async () => {
     const file = $("import-file").files[0];
     $("import-file").value = "";
-    if (!file) {
+    const control = $("import-deck");
+    if (!file || control.disabled) {
         return;
     }
+    setPending(control, true);
     try {
+        if (/\.pptx$/i.test(file.name)) {
+            if (file.size > 100 * 1024 * 1024) {
+                throw new Error("PPTX 文件不能超过 100 MB。");
+            }
+            $("import-label").textContent = "正在转图…";
+            const title = Array.from(file.name.slice(0, -5).trim()).slice(0, 100).join("");
+            const result = await api("/decks/import-pptx?" + new URLSearchParams({ title }), "POST", file);
+            if (document.body.dataset.view === "home") {
+                location.hash = "#/deck/" + result.id;
+            }
+            toast("PPTX 已导入，每页图片已自动采用");
+            return;
+        }
+        if (/\.ppt$/i.test(file.name)) {
+            throw new Error("请先在 PowerPoint 中将 .ppt 另存为 .pptx 再导入。");
+        }
         if (file.size > 8 * 1024 * 1024) {
             throw new Error("文稿不能超过 8 MB。");
         }
@@ -1423,7 +1898,10 @@ $("import-file").onchange = async () => {
         location.hash = "#/deck/" + result.id;
         toast("已导入 " + (input.slides?.length ?? 0) + " 页，可以点「全部生成」一次出图");
     } catch (error) {
-        toast(error.message);
+        toast(error.message, "error");
+    } finally {
+        $("import-label").textContent = "导入文稿";
+        setPending(control, false);
     }
 };
 
