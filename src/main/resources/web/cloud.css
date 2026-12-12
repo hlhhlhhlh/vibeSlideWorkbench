@@ -2,8 +2,10 @@ html:not([data-cloud-configured="true"]) .cloud-share-button {
     display: none;
 }
 
-#cloud-account-button[data-signed-in="true"] .label {
-    display: inline;
+#cloud-account-button[data-signed-in="true"] {
+    color: var(--success);
+    background: var(--success-soft);
+    border-color: transparent;
 }
 
 #cloud-dialog {

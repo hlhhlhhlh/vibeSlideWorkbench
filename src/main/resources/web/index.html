@@ -4,9 +4,6 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SlideBranch · 演示稿工作台</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,600;0,8..60,700;1,8..60,600&display=swap">
     <link rel="stylesheet" href="/app.css">
     <link rel="stylesheet" href="/cloud.css">
     <script src="/theme.js"></script>
@@ -23,65 +20,173 @@
 </head>
 <body>
     <header class="topbar">
-        <a href="#/" id="home-link" class="brand" title="返回首页">
-            <span class="brand-mark" aria-hidden="true" data-icon="branch"></span>
+        <a href="#/" id="home-link" class="brand" title="返回首页" aria-label="SlideBranch 首页">
+            <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
+                <rect x="2" y="5" width="27" height="22" rx="5" fill="currentColor" opacity=".34" transform="rotate(-12 16 16)"/>
+                <rect x="6" y="10" width="29" height="22" rx="5" fill="currentColor"/>
+                <path d="M13 17h15M13 21h10M13 25h6" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
             <span class="brand-name">SlideBranch</span>
         </a>
-        <span class="topbar-divider deck-only" aria-hidden="true"></span>
-        <a href="#/" class="ghost-link deck-only" title="返回首页"><span data-icon="home"></span><span class="label">首页</span></a>
         <div class="deck-nav deck-only">
-            <span class="deck-nav-icon" aria-hidden="true" data-icon="deck"></span>
-            <span id="deck-title" class="deck-title"></span>
+            <span class="deck-title" id="deck-title"></span>
         </div>
-        <button id="style-button" class="ghost deck-only" disabled title="项目风格"><span data-icon="palette"></span><span class="label">项目风格</span></button>
-        <button id="library-button" class="ghost deck-only" disabled title="素材库" aria-pressed="false" aria-controls="library"><span data-icon="image"></span><span class="label">素材库</span></button>
-        <span class="topbar-spacer"></span>
-        <span id="deck-cost" class="deck-cost deck-only"></span>
         <span id="mode" class="mode"></span>
-        <button id="settings-button" class="ghost" type="button" aria-label="本机设置" title="本机设置"><span data-icon="settings"></span><span class="label">设置</span></button>
-        <button id="theme-button" class="ghost theme-button" type="button"><span data-icon="theme"></span><span id="theme-label" class="label"></span></button>
-        <button id="cloud-button" class="ghost" type="button" aria-label="云端图库" title="云端图库" aria-haspopup="dialog"><span data-icon="image"></span><span class="label">云端图库</span></button>
-        <button id="cloud-account-button" class="primary" type="button" aria-label="邮箱登录" title="邮箱登录" aria-haspopup="dialog">
-            <span data-icon="mail"></span><span class="label">邮箱登录</span>
-        </button>
-        <button id="members-button" type="button" class="ghost deck-only" hidden>邀请协作</button>
-        <button id="history-button" type="button" class="ghost deck-only" disabled aria-label="版本管理" title="版本管理"><span data-icon="restore"></span><span class="label">版本管理</span></button>
-        <button id="history-save" type="button" class="primary deck-only" disabled aria-label="保存版本" title="保存版本"><span data-icon="check"></span><span class="label">保存版本</span></button>
-        <button id="exports-button" class="primary deck-only" disabled aria-label="导出" title="导出"><span data-icon="download"></span><span class="label">导出</span></button>
+        <span class="topbar-spacer"></span>
+        <div class="global-tools">
+            <button id="cloud-button" class="ghost" type="button" aria-label="云端图库" title="云端图库" aria-haspopup="dialog"><span data-icon="cloud"></span><span class="label">云端图库</span></button>
+            <button id="theme-button" class="ghost theme-button" type="button"><span data-icon="theme"></span><span id="theme-label" class="label"></span></button>
+            <button id="settings-button" class="ghost" type="button" aria-label="本机设置" title="本机设置"><span data-icon="settings"></span><span class="label">设置</span></button>
+            <button id="cloud-account-button" type="button" aria-label="邮箱登录" title="邮箱登录" aria-haspopup="dialog">
+                <span data-icon="user"></span><span class="label">邮箱登录</span>
+            </button>
+        </div>
+        <div class="project-tools deck-only">
+            <button id="style-button" class="ghost" disabled aria-label="项目风格" title="项目风格"><span data-icon="palette"></span><span class="label">项目风格</span></button>
+            <button id="library-button" class="ghost" disabled title="素材库" aria-label="素材库" aria-pressed="false" aria-controls="library"><span data-icon="image"></span><span class="label">素材库</span></button>
+            <button id="members-button" type="button" class="ghost" hidden aria-label="邀请协作" title="邀请协作"><span data-icon="invite"></span><span class="label">邀请协作</span></button>
+            <button id="history-button" type="button" class="ghost" disabled aria-label="版本管理" title="版本管理"><span data-icon="restore"></span><span class="label">版本管理</span></button>
+            <button id="history-save" type="button" disabled aria-label="保存版本" title="保存版本"><span data-icon="save"></span><span class="label">保存版本</span></button>
+            <button id="exports-button" class="primary" disabled aria-label="导出" title="导出"><span data-icon="download"></span><span class="label">导出</span></button>
+        </div>
     </header>
     <main id="home" class="home" hidden>
-        <div class="home-inner">
-            <div class="home-head">
-                <h1>演示稿工作台</h1>
-                <p class="muted">每页一张整图。写下文字生成图片，再用一句话修改。</p>
-            </div>
-            <div class="home-actions">
-                <button id="home-new" type="button" class="home-action accent">
-                    <span class="home-action-icon" data-icon="plus"></span>
-                    <span class="home-action-text"><strong>新增项目</strong><small>从空白演示稿开始</small></span>
-                </button>
-                <div class="home-action home-action-split">
-                    <button id="import-deck" type="button" class="home-action-main">
-                        <span class="home-action-icon" data-icon="upload"></span>
-                        <span class="home-action-text"><strong>导入文稿</strong><small>从 Excel 或 JSON 导入页面文字</small></span>
+        <section class="home-head" aria-labelledby="home-title">
+                <svg class="landscape" viewBox="0 0 720 280" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false">
+                    <defs>
+                        <linearGradient id="sky" x2="0" y2="1">
+                            <stop stop-color="#9aa7fc"/>
+                            <stop offset=".43" stop-color="#e4d6ff"/>
+                            <stop offset=".72" stop-color="#ffdec4"/>
+                            <stop offset="1" stop-color="#f8c6df"/>
+                        </linearGradient>
+                        <linearGradient id="lake" x2=".18" y2="1">
+                            <stop stop-color="#ffe4d9"/>
+                            <stop offset="1" stop-color="#9b9cfb"/>
+                        </linearGradient>
+                        <linearGradient id="ridge" x2="1" y2=".6">
+                            <stop stop-color="#6867e8"/>
+                            <stop offset="1" stop-color="#4243b5"/>
+                        </linearGradient>
+                        <linearGradient id="sunset" x2="0" y2="1">
+                            <stop stop-color="#fff7c0"/>
+                            <stop offset="1" stop-color="#ffad6f"/>
+                        </linearGradient>
+                        <clipPath id="slide-frame">
+                            <rect width="322" height="184" rx="11"/>
+                        </clipPath>
+                        <path id="pine" d="M0 0l-4 12 2-1-5 10 3-1-5 10 8-1v5h2v-5l8 1-5-10 3 1-5-10 2 1z"/>
+                        <path id="star" d="M0-15Q1-1 13 0 1 1 0 15-1 1-13 0-1-1 0-15"/>
+                    </defs>
+                    <g fill="#fff" opacity=".58">
+                        <path d="M30 173h201c-24-4-42-9-67-9-13-15-34-18-51-3-31-6-40 9-83 12M521 94h225c-18-7-47-10-61-9-24-23-56-20-78 0-18-5-36 6-86 9"/>
+                        <circle cx="428" cy="158" r="152" opacity=".35"/>
+                    </g>
+                    <path fill="#d0cbff" d="M0 280q76-59 156-69t131-42l222 13 47-27 21 3 69-37 13 3 61-28v184Z"/>
+                    <path fill="#b3b0fc" d="M46 280l112-42 32-15 17 2 60-27 192 30 134-35 47-23 23 1 57-30v139Z"/>
+                    <path fill="#8884f2" d="M114 280q124-66 207-50l232 14 71-25 46-9 50-25v95Z"/>
+                    <path fill="#6d67e4" d="M441 280q61-17 110-16t169-34v50Z"/>
+                    <g transform="translate(294 29) rotate(9 161 92)" class="back-slide">
+                        <rect width="322" height="184" rx="16" stroke="#fff" stroke-width="2" fill="#ffffff" fill-opacity=".54"/>
+                        <rect x="14" y="14" width="294" height="156" rx="8" fill="#b6aeff"/>
+                    </g>
+                    <g transform="translate(218 51) rotate(-7 161 92)" class="front-slide">
+                        <rect x="-8" y="-8" width="338" height="200" rx="18" fill="white"/>
+                        <g clip-path="url(#slide-frame)">
+                            <rect width="322" height="184" fill="url(#sky)"/>
+                            <circle cx="211" cy="76" r="40" fill="#fff5ce" opacity=".26"/>
+                            <circle cx="211" cy="76" r="28" fill="url(#sunset)"/>
+                            <path fill="white" opacity=".72" d="M-5 47l43-4q12-9 28-2 14-1 26 4l29 2ZM139 65l32-2q8-5 27-1l34 3ZM249 32l18-3q14-7 24-2l34 5Z"/>
+                            <path fill="#c598dd" d="M0 95l67-42 39 15 13-2 61 34 14-3 15 5 31-10 21-1 63-28v62H0Z"/>
+                            <path fill="#8b78df" d="M0 51l37 23 12 1 40 14 22-4 58 22 17-3 16 6 13-1 59-25 15 1 36-25v70H0Z"/>
+                            <rect y="112" width="322" height="75" fill="url(#lake)"/>
+                            <path fill="#fff4dd" d="M164 114h87l-75 3 44 2-27 2 44 2-65 3 47 2-36 2 47 2-72 1 42-2-29-3 26-2-33-4 38-3Z"/>
+                            <path fill="url(#ridge)" d="M0 70l38 8 33 18 42 4 22 9 44 6H93l37 8 21 8H0ZM322 78l-24 13-28 7-24 13-26 5h60l-18 6-26 3-29 10h115Z"/>
+                            <path fill="#343991" d="M0 95q24 5 56 24t52 17l55 17L0 162ZM322 106l-32 19-62 16-36 16-62 8-58 21h250Z"/>
+                            <g fill="#222767">
+                                <path d="M0 109q39 32 84 41t103 36H0Z"/>
+                                <use href="#pine" transform="translate(14 61) scale(2.4)"/>
+                                <use href="#pine" transform="translate(38 89) scale(1.7)"/>
+                                <use href="#pine" transform="translate(61 115) scale(1.1)"/>
+                                <use href="#pine" transform="translate(74 126) scale(.8)"/>
+                                <use href="#pine" transform="translate(312 86) scale(1.5)"/>
+                                <use href="#pine" transform="translate(295 103) scale(.9)"/>
+                            </g>
+                            <path d="M112 33q5 0 8 5 1-5 7-6m7 12q4 0 6 3 2-4 5-4m-50 0q3 0 5 3 2-4 5-4" stroke="#5956a4" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+                        </g>
+                    </g>
+                    <g fill="#7063ed">
+                        <use href="#star" x="170" y="80"/>
+                        <use href="#star" transform="translate(191 58) scale(.52)"/>
+                        <use href="#star" transform="translate(642 172) scale(.72)" fill="white"/>
+                        <use href="#star" transform="translate(571 222) scale(1.28)" fill="white"/>
+                        <path d="M540 103C651 126 643 62 616 83S647 119 675 49" stroke="#7469ee" stroke-width="2" stroke-dasharray="4 7" stroke-linecap="round" fill="none"/>
+                        <path d="M628 46l73-26-26 59-15-21Z" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+                        <path d="M660 58l41-38-48 34-1 18 12-9Z" fill="#b3abff"/>
+                    </g>
+                </svg>
+            <div class="intro">
+                <h1 id="home-title">演示稿工作台</h1>
+                <p>写下内容生成整页图片，用一句话修改。</p>
+                <div class="home-actions">
+                    <button id="home-new" type="button" class="primary">
+                        <span data-icon="plus"></span>新建项目
                     </button>
-                    <div class="home-action-templates">
-                        <a class="home-action-link" href="/api/decks/import-template-xlsx" download>Excel 模板</a>
-                        <a class="home-action-link" href="/import-example.json" download>JSON 模板</a>
+                    <button id="import-deck" type="button" title="导入 Excel 或 JSON 文稿">
+                        <span data-icon="upload"></span>导入文稿
+                    </button>
+                    <input id="import-file" type="file" accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+                    <details id="templates">
+                        <summary>下载模板<span data-icon="chevron"></span></summary>
+                        <div class="template-links">
+                            <a href="/api/decks/import-template-xlsx" download><span data-icon="download"></span>Excel 模板</a>
+                            <a href="/import-example.json" download><span data-icon="download"></span>JSON 模板</a>
+                        </div>
+                    </details>
+                </div>
+            </div>
+        </section>
+        <section aria-labelledby="projects-heading">
+            <div class="home-section">
+                <h2 id="projects-heading">我的项目<span id="deck-count" class="count" aria-live="polite"></span></h2>
+                <div class="project-filters">
+                    <label class="project-search">
+                        <span data-icon="search"></span>
+                        <input type="search" id="deck-search" placeholder="搜索项目" aria-label="搜索项目">
+                    </label>
+                    <select id="deck-sort" aria-label="项目排序">
+                        <option value="recent">最近更新</option>
+                        <option value="title">项目名称</option>
+                        <option value="pages">页数最多</option>
+                    </select>
+                    <div class="view-switch" role="group" aria-label="项目视图">
+                        <button id="grid-view" type="button" class="icon" aria-label="网格视图" title="网格视图" aria-pressed="true"><span data-icon="grid"></span></button>
+                        <button id="list-view" type="button" class="icon" aria-label="列表视图" title="列表视图" aria-pressed="false"><span data-icon="list"></span></button>
                     </div>
                 </div>
-                <input id="import-file" type="file" accept=".json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
-                <button id="home-settings" type="button" class="home-action">
-                    <span class="home-action-icon" data-icon="settings"></span>
-                    <span class="home-action-text"><strong>设置</strong><small>密钥、绘图模型和图片尺寸</small></span>
-                </button>
-            </div>
-            <div class="panel-header home-section">
-                <h2>历史项目 <span id="deck-count" class="count"></span></h2>
-                <button id="home-trash" class="ghost" type="button"><span data-icon="trash"></span><span>回收站</span></button>
+                <button id="home-trash" class="ghost" type="button"><span data-icon="trash"></span>回收站</button>
             </div>
             <div id="deck-grid" class="deck-grid"></div>
-        </div>
+            <div id="home-empty" class="project-placeholder" hidden>
+                <svg viewBox="0 0 140 98" width="132" aria-hidden="true">
+                    <ellipse cx="70" cy="89" rx="52" ry="5" fill="var(--accent-soft)"/>
+                    <path fill="currentColor" d="M27 33q0-6 6-6h23l11 9h43q6 0 6 6v39H33Z" opacity=".68"/>
+                    <g stroke="var(--accent-line)" stroke-width="2">
+                        <rect x="38" y="27" width="59" height="48" rx="4" fill="var(--accent-soft)" transform="rotate(-12 38 27)"/>
+                        <g transform="rotate(8 80 46)">
+                            <rect x="50" y="21" width="57" height="53" rx="4" fill="var(--surface)"/>
+                            <path d="M60 31h21M60 38h36" stroke-linecap="round" stroke-width="3"/>
+                        </g>
+                    </g>
+                    <path fill="var(--accent-line)" d="M21 52q-1-6 6-6h83q6 0 5 6l-4 30q-1 6-7 6H35q-7 0-8-6Z"/>
+                    <path fill="currentColor" opacity=".15" d="M21 52q-1-6 6-6h83q6 0 5 6l-4 30q-1 6-7 6H35q-7 0-8-6Z"/>
+                    <path d="M60 57h18" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M19 11q1 10 10 11-9 1-10 11-1-10-10-11 9-1 10-11M122 37q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7" fill="currentColor"/>
+                </svg>
+                <h3>还没有项目</h3>
+                <p>新建项目或导入文稿后，演示稿会显示在这里。</p>
+            </div>
+        </section>
     </main>
     <main id="workspace" class="workspace" hidden>
         <aside class="sidebar" aria-label="页面列表">
@@ -132,13 +237,14 @@
                     <div id="preview" class="preview"></div>
                 </div>
                 <div id="editor" class="editor"></div>
+                <div id="deck-cost" class="deck-cost"></div>
             </div>
         </section>
         <aside class="inspector" aria-label="页面文字和图片">
             <section id="text-card" class="card" hidden>
                 <form id="text-form" class="text-form">
                     <div class="panel-header">
-                        <h2>页面文字</h2>
+                        <h2><span data-icon="text"></span>页面文字</h2>
                         <select id="text-type" aria-label="页面类型"><option>封面</option><option>内容</option><option>章节</option><option>总结</option></select>
                     </div>
                     <div class="field">
@@ -162,7 +268,7 @@
             </section>
             <section class="card">
                 <div class="panel-header">
-                    <h2>图片 <span id="version-count" class="count"></span></h2>
+                    <h2><span data-icon="image"></span>候选图片 <span id="version-count" class="count"></span></h2>
                     <button id="upload-button" class="ghost" type="button" disabled><span data-icon="upload"></span><span>上传</span></button>
                     <input id="upload-input" type="file" accept="image/png,image/jpeg" hidden>
                 </div>

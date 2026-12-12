@@ -28,7 +28,6 @@ function renderCloudAccount() {
     $("cloud-gallery-tools").hidden = !configured;
     $("cloud-upload").hidden = !user;
     $("settings-button").hidden = !cloudStatus.local;
-    $("home-settings").hidden = !cloudStatus.local;
 
     let label = "邮箱登录";
     let accountMessage = "用邮箱接收 6 位验证码。首次验证成功后会自动创建云端账号。";

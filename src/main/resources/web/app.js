@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = {
+    decks: [],
     deck: null,
     slide: null,
     node: null,
@@ -52,8 +53,17 @@ const icons = {
     branch: "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9",
     deck: "M3 4h18v12H3zM8 20h8M12 16v4",
     plus: "M12 5v14M5 12h14",
+    cloud: "M6 19a5 5 0 0 1-1-9.9 7 7 0 0 1 13.6 1A4.5 4.5 0 0 1 18 19Z",
+    user: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
+    invite: "M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21a7 7 0 0 1 14 0m3-14v6m-3-3h6",
+    save: "M4 3h12l5 5v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 3v6h7V3M7 21v-7h10v7",
+    search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5",
+    grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    list: "M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5",
+    chevron: "M6 9l6 6 6-6",
+    text: "M4 7V4h16v3M12 4v16M8 20h8",
     palette: "M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.9 1.2-1.8-.5-1-.1-2.2 1.1-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10ZM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01",
-    download: "M12 3v12M7 10l5 5 5-5M5 21h14",
+    download: "M12 3v12M7 10l5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     trash: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3",
     close: "M6 6l12 12M18 6 6 18",
     up: "M12 19V5M6 11l6-6 6 6",
@@ -62,7 +72,7 @@ const icons = {
     rename: "M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4",
     edit: "M4 20h4L19 9l-4-4L4 16v4Z",
     sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z",
-    upload: "M12 21V9M7 14l5-5 5 5M5 3h14",
+    upload: "M12 16V3M7 8l5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     check: "M5 12l5 5 9-10",
     image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01",
     mail: "M3 5h18v14H3zM3 6l9 7 9-7",
@@ -199,39 +209,88 @@ async function loadHome() {
     if (state.deck !== null) {
         return;
     }
+    state.decks = result.decks;
+    renderProjects();
+}
+
+function renderProjects() {
     const grid = $("deck-grid");
+    const query = $("deck-search").value.trim().toLowerCase();
+    const decks = state.decks.filter((deck) => {
+        return deck.title.toLowerCase().includes(query);
+    });
+    const sort = $("deck-sort").value;
+    decks.sort((a, b) => {
+        if (sort === "title") {
+            return a.title.localeCompare(b.title, "zh-CN", { numeric: true });
+        }
+        if (sort === "pages") {
+            return b.slide_count - a.slide_count;
+        }
+        return b.updated_at.localeCompare(a.updated_at);
+    });
+    $("deck-count").textContent = String(decks.length);
+    $("home-empty").hidden = state.decks.length > 0;
     grid.replaceChildren();
-    $("deck-count").textContent = result.decks.length ? String(result.decks.length) : "";
-    if (result.decks.length === 0) {
-        const empty = element("div", undefined, "empty-content home-empty");
-        empty.append(emptyIcon("deck"), element("h2", "还没有项目"),
-            element("p", "点「新增项目」创建第一套演示稿。", "empty-summary"));
+    if (decks.length === 0 && state.decks.length > 0) {
+        const empty = element("div", undefined, "project-placeholder");
+        const reset = button("清除搜索", () => {
+            $("deck-search").value = "";
+            renderProjects();
+            $("deck-search").focus();
+        }, "ghost");
+        empty.append(emptyIcon("search"), element("h3", "没有匹配的项目"), reset);
         grid.append(empty);
     }
-    for (const deck of result.decks) {
-        const card = element("div", undefined, "deck-card");
-        const open = element("a", undefined, "deck-open");
-        open.href = "#/deck/" + deck.id;
-        if (deck.cover_node_id !== null) {
-            open.append(picture(deck.cover_node_id, "thumb", true));
-        } else {
-            open.append(element("span", deck.slide_count ? "第一页未采用图片" : "空白项目", "thumb"));
-        }
-        const info = element("span", undefined, "deck-info");
-        info.append(element("strong", deck.title),
-            element("small", deck.slide_count + " 页 · " + formatBytes(deck.storage.total_bytes) + " · 更新于 " + formatTime(deck.updated_at)));
-        open.append(info);
-        card.append(open);
-        if (deck.access === "owner") {
-            const remove = button(undefined, () => deleteDeck(deck), "icon danger deck-delete", false, "trash");
-            remove.title = "删除项目";
-            remove.setAttribute("aria-label", "删除项目「" + deck.title + "」");
-            card.append(remove);
-        } else {
-            info.append(element("small", deck.access === "viewer" ? "共享 · 仅查看" : "共享 · 可编辑"));
-        }
-        grid.append(card);
+    for (const deck of decks) {
+        grid.append(projectCard(deck));
     }
+}
+
+function projectCard(deck) {
+    const card = element("div", undefined, "deck-card");
+    const open = element("a", undefined, "deck-open");
+    open.href = "#/deck/" + deck.id;
+    open.title = deck.title;
+    const cover = element("span", undefined, "deck-cover");
+    if (deck.cover_node_id !== null) {
+        cover.append(picture(deck.cover_node_id, "thumb", true));
+    } else {
+        const placeholder = element("span", undefined, "thumb");
+        let caption = "空白项目";
+        if (deck.slide_count > 0) {
+            caption = "首页未采用图片";
+        }
+        placeholder.append(icon("deck"), caption);
+        cover.append(placeholder);
+    }
+    const info = element("span", undefined, "deck-info");
+    info.append(element("strong", deck.title),
+        element("small", deck.slide_count + " 页 · " + formatBytes(deck.storage.total_bytes), "deck-size"),
+        element("small", "更新于 " + formatTime(deck.updated_at), "deck-time"));
+    open.append(cover, info);
+    card.append(open);
+    if (deck.access === "owner") {
+        const remove = button(undefined, () => {
+            deleteDeck(deck);
+        }, "icon danger deck-delete", false, "trash");
+        remove.title = "删除项目";
+        remove.setAttribute("aria-label", "删除项目「" + deck.title + "」");
+        card.append(remove);
+    } else {
+        let role = "可编辑";
+        if (deck.access === "viewer") {
+            role = "仅查看";
+        }
+        cover.append(element("small", "共享 · " + role, "shared-label"));
+    }
+    return card;
+}
+
+function setProjectView(list) {
+    $("deck-grid").classList.toggle("list-view", list);
+    $("grid-view").setAttribute("aria-pressed", String(!list));
+    $("list-view").setAttribute("aria-pressed", String(list));
 }
 
 function deleteDeck(deck) {
@@ -816,9 +875,12 @@ function renderStage(slide, index, count, viewed) {
     else header.append(element("span", "仅查看", "muted"));
     if (!viewed) {
         const empty = element("div", undefined, "empty-content");
+        let hint = "项目成员还未为这一页添加图片。";
+        if (canEditProject()) {
+            hint = "填写页面文字来生成图片，或直接上传一张图片。";
+        }
         empty.append(emptyIcon("image"), element("h2", "还没有图片"),
-            element("p", canEditProject() ? "在右侧写下这页的文字，点「生成图片」，或上传一张图片。"
-                : "项目成员还未为这一页添加图片。", "empty-summary"));
+            element("p", hint, "empty-summary"));
         preview.append(empty);
         return;
     }
@@ -1063,7 +1125,26 @@ const openSettings = async () => {
     }
 };
 $("settings-button").onclick = openSettings;
-$("home-settings").onclick = openSettings;
+$("deck-search").oninput = renderProjects;
+$("deck-sort").onchange = renderProjects;
+$("grid-view").onclick = () => {
+    setProjectView(false);
+};
+$("list-view").onclick = () => {
+    setProjectView(true);
+};
+const templates = $("templates");
+document.addEventListener("click", (event) => {
+    if (!templates.contains(event.target) || event.target.closest("a")) {
+        templates.open = false;
+    }
+});
+templates.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+        templates.open = false;
+        templates.querySelector("summary").focus();
+    }
+});
 $("settings-remove").onchange = () => {
     $("settings-key").disabled = $("settings-remove").checked;
     $("settings-key").value = "";
