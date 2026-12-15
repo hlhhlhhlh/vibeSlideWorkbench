@@ -165,7 +165,10 @@ final class ProjectHistory {
                     (String) source.get("required_text"), (String) source.get("content"),
                     (String) source.get("local_style"));
         }
-        db.execute("UPDATE slides SET title=?,requirements_revision=? WHERE id=?", source.get("title"), revision, slide);
+        if (db.execute("UPDATE slides SET title=?,requirements_revision=? WHERE id=? AND edit_revision=? AND deleted_at IS NULL",
+                source.get("title"), revision, slide, number(current, "edit_revision")) != 1) {
+            throw new Problem(409, "当前页面已变化，请刷新对比后重新确认。");
+        }
         return true;
     }
 

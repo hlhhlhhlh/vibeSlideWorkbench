@@ -20,6 +20,7 @@ const state = {
     batchCount: 1,
     batch: null,
     textDirty: false,
+    textSession: null,
     // 正在拖拽的页面；拖拽期间暂停自动刷新，避免列表被重绘打断
     dragging: null,
     // 正在从素材库拖出的素材 ID，与页面排序拖拽互斥
@@ -715,20 +716,33 @@ function readText() {
     };
 }
 
-// 保存页面文字。多次调用依次执行，生成、上传前先等待保存完成
+// 同一份草稿按顺序使用上次成功保存的版本，不能用后台轮询拿到的新版替换编辑起点。
 function saveText() {
-    const slide = Number($("text-form").dataset.slide);
-    const fields = state.textDirty ? readText() : null;
+    const draft = state.textSession;
+    if (!draft || !state.textDirty) {
+        return state.pendingSaves ? state.saving : Promise.resolve();
+    }
+    const fields = readText();
     state.textDirty = false;
     state.pendingSaves++;
     const run = state.saving.catch(() => {}).then(async () => {
         try {
-            if (fields && slide) {
-                await api("/slides/" + slide + "/requirements", "POST", fields);
+            const revision = draft.revision;
+            const saved = await api("/slides/" + draft.slide + "/requirements", "POST", { ...fields, revision });
+            draft.revision = saved.revision;
+            // 失焦保存后可立即选图。只推进自己的这次编辑，不接受轮询中其他人的未知改动。
+            const page = state.data?.slides.find((s) => s.id === draft.slide);
+            if (page && page.requirements_revision === revision && saved.revision !== revision) {
+                Object.assign(page, fields, { requirements_revision: saved.revision });
+                page.edit_revision++;
             }
         } catch (error) {
-            if (Number($("text-form").dataset.slide) === slide) {
+            if (state.textSession === draft) {
                 state.textDirty = true;
+                if (error.status === 409) {
+                    error.message = "其他人已更新页面。本机草稿未保存，请复制需保留的文字后载入新版。";
+                    showTextConflict(draft);
+                }
             }
             throw error;
         } finally {
@@ -739,8 +753,32 @@ function saveText() {
     return run;
 }
 
-function selectSlide(slide) {
-    void saveText().catch(showError);
+function showTextConflict(draft) {
+    if ($("text-conflict")) return;
+    const control = button("草稿未保存，载入最新文字", async () => {
+        if (!await confirmAction("载入最新文字？", "本机未保存的文字将被替换，请先复制需要保留的内容。", "载入新版")) return;
+        try {
+            await refresh(true);
+            if (state.textSession === draft) {
+                state.textSession = null;
+                renderText(state.data.slides.find((s) => s.id === draft.slide));
+            }
+        } catch (error) {
+            showError(error);
+        }
+    }, "ghost danger", false, "warning");
+    control.id = "text-conflict";
+    $("text-form").prepend(control);
+}
+
+async function selectSlide(slide) {
+    try {
+        await saveText();
+    } catch (error) {
+        showError(error);
+        return;
+    }
+    if (state.textDirty || !state.data?.slides.some((s) => s.id === slide.id)) return;
     state.slide = slide.id;
     state.node = defaultNode(slide);
     render();
@@ -814,7 +852,7 @@ function renderSlides(slides) {
         } else {
             card.append(element("span", "空白页", "thumb"));
         }
-        const caption = (slide.content || slide.required_text).split("\n")[0] || slide.page_type;
+        const caption = slide.title || (slide.content || slide.required_text).split("\n")[0] || slide.page_type;
         card.append(element("small", caption));
         const materials = state.data.nodes.filter((node) => node.slide_id === slide.id && node.library_item_id !== null).length;
         const working = state.data.jobs.filter((job) => job.slide_id === slide.id && ["queued", "running"].includes(job.status)).length;
@@ -1027,7 +1065,20 @@ function renderStage(slide, index, count, viewed) {
     const actions = element("div", undefined, "page-actions");
     actions.append(toolbar);
     const title = element("div", undefined, "page-title");
-    title.append(element("span", (index + 1) + " / " + count, "page-number"), element("h1", "第 " + (index + 1) + " 页"));
+    title.append(element("span", (index + 1) + " / " + count, "page-number"),
+        element("h1", slide.title || "第 " + (index + 1) + " 页"));
+    if (canEditProject()) {
+        const rename = button(undefined, () => askName({
+            heading: "重命名页面", label: "页面标题", hint: "用于页面列表和版本对比，不会修改图片。",
+            submit: "保存", symbol: "rename"
+        }, slide.title, async (name) => {
+            await saveText();
+            await api(path + "/rename", "POST", { title: name, edit_revision: slide.edit_revision });
+        }), "icon", false, "rename");
+        rename.title = "重命名页面";
+        rename.setAttribute("aria-label", rename.title);
+        title.append(rename);
+    }
     const play = button("放映", () => startScreening(index), "screen-start", false, "play");
     play.title = "从当前页放映已采用的图片";
     title.append(play);
@@ -1058,7 +1109,10 @@ function renderEditor(editor, slide, viewed) {
     caption.title = caption.textContent;
     const adopted = slide.selected_node_id === viewed.id;
     const adopt = button(adopted ? "取消采用" : "采用这张",
-        () => act(() => api(path + "/select", "POST", { node: adopted ? null : viewed.id })),
+        () => act(async () => {
+            await saveText();
+            await api(path + "/select", "POST", { node: adopted ? null : viewed.id, edit_revision: slide.edit_revision });
+        }),
         adopted ? "adopted" : "", false, "check");
     adopt.title = adopted ? "取消该页的导出图片" : "导出时使用这张图片";
     bar.append(caption);
@@ -1136,6 +1190,9 @@ function renderEditor(editor, slide, viewed) {
 function renderText(slide) {
     $("text-card").hidden = !slide;
     if (!slide) {
+        state.textSession = null;
+        state.textDirty = false;
+        $("text-conflict")?.remove();
         return;
     }
     // 页面要求在别处更新时同步到表单；本地有未保存或保存中的文字时不覆盖
@@ -1143,11 +1200,11 @@ function renderText(slide) {
     for (const control of form.querySelectorAll("input, textarea, select, button")) {
         control.disabled = !canEditProject();
     }
-    const changedSlide = Number(form.dataset.slide) !== slide.id;
+    const changedSlide = state.textSession?.slide !== slide.id;
     const revision = slide.requirements_revision;
-    if (changedSlide || (!state.textDirty && state.pendingSaves === 0 && Number(form.dataset.revision) !== revision)) {
-        form.dataset.slide = slide.id;
-        form.dataset.revision = revision;
+    if (changedSlide || (!state.textDirty && state.pendingSaves === 0 && state.textSession.revision < revision)) {
+        $("text-conflict")?.remove();
+        state.textSession = { slide: slide.id, revision };
         $("text-type").value = slide.page_type;
         $("text-content").value = slide.content;
         $("text-required").value = slide.required_text;
@@ -1639,9 +1696,15 @@ $("library-search").oninput = () => {
     }, 250);
 };
 $("add-slide").onclick = () => addSlide();
-window.addEventListener("hashchange", () => {
-    if ($("text-form").dataset.slide) {
-        void saveText().catch(showError);
+window.addEventListener("hashchange", async () => {
+    if (state.textSession) {
+        try {
+            await saveText();
+        } catch (error) {
+            history.replaceState(null, "", "#/deck/" + state.deck);
+            showError(error);
+            return;
+        }
     }
     route();
 });
@@ -1918,7 +1981,7 @@ if (location.hash.startsWith("#/deck/")) {
 window.addEventListener("DOMContentLoaded", route, { once: true });
 let lastPoll = 0;
 setInterval(() => {
-    if (state.busy || state.dragging || state.libraryDrag || !state.data || document.hidden) {
+    if (state.busy || state.pendingSaves || state.dragging || state.libraryDrag || !state.data || document.hidden) {
         return;
     }
     const pending = (item) => ["queued", "running"].includes(item.status);

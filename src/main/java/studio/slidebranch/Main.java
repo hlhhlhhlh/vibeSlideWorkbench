@@ -651,6 +651,16 @@ public final class Main {
             libraryItemRoute(exchange, method, id, action, user);
             return;
         }
+        if (resource.equals("jobs") && method.equals("GET") && action.isEmpty()) {
+            // Resolve the retry chain once, then authorize its source slide in the same snapshot.
+            var job = studio.db.transaction(() -> {
+                var details = studio.job(id);
+                authorizeProject(user, "slides", number(details, "slide_id"), "GET", "");
+                return details;
+            });
+            json(exchange, 200, job);
+            return;
+        }
 
         var access = authorizeProject(user, resource, id, method, action);
         if (resource.equals("decks")) {
@@ -746,9 +756,15 @@ public final class Main {
             }
             return;
         }
-        if (method.equals("GET") && (action.equals("statistics") || action.equals("statistics-docx"))) {
+        if (method.equals("GET") && (action.equals("statistics") || action.equals("statistics-docx")
+                || action.equals("statistics-jobs"))) {
             var values = queryParameters(exchange);
             var range = ProjectStatistics.Range.parse(queryValue(values, "from", ""), queryValue(values, "until", ""));
+            if (action.equals("statistics-jobs")) {
+                json(exchange, 200, statistics.jobs(user, id, range, queryValue(values, "slide", ""),
+                        queryValue(values, "before", "")));
+                return;
+            }
             var report = statistics.load(user, id, range);
             if (action.equals("statistics-docx")) {
                 attachment(exchange, ProjectStatistics.WORD_MIME_TYPE, "project-" + id + "-statistics.docx",
@@ -836,7 +852,6 @@ public final class Main {
 
     private void readProjectResource(HttpExchange exchange, String resource, long id) throws Exception {
         switch (resource) {
-            case "jobs" -> json(exchange, 200, studio.job(id));
             case "nodes" -> {
                 var asset = studio.visibleNodeAsset(id);
                 file(exchange, studio.assets.resolve((String) asset.get("storage_key")), (String) asset.get("mime_type"));
@@ -885,9 +900,6 @@ public final class Main {
             case "slides" -> number(studio.db.one("SELECT deck_id FROM slides WHERE id=?", id), "deck_id");
             case "nodes" -> number(studio.db.one("""
                     SELECT s.deck_id FROM image_node_details n JOIN slides s ON s.id=n.slide_id WHERE n.id=?
-                    """, id), "deck_id");
-            case "jobs" -> number(studio.db.one("""
-                    SELECT s.deck_id FROM generation_job_details j JOIN slides s ON s.id=j.slide_id WHERE j.id=?
                     """, id), "deck_id");
             case "exports" -> number(studio.db.one("SELECT deck_id FROM exports WHERE id=?", id), "deck_id");
             default -> null;
@@ -951,11 +963,11 @@ public final class Main {
                 if (node == null && (!data.has("node") || !data.get("node").isJsonNull())) {
                     throw new Problem(400, "请选择图片。");
                 }
-                pages.select(user, id, node);
+                pages.select(user, id, node, optionalId(data, "edit_revision"));
                 json(exchange, 200, Map.of("ok", true));
             }
             case "rename" -> {
-                pages.rename(user, id, field(data, "title", 100));
+                pages.rename(user, id, field(data, "title", 100), optionalId(data, "edit_revision"));
                 json(exchange, 200, Map.of("ok", true));
             }
             default -> throw new Problem(404, "地址不存在。");
