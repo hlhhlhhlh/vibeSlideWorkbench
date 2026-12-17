@@ -78,7 +78,7 @@ final class Invitations {
             if (number(row, "owner_id") != account) {
                 db.execute("""
                         INSERT INTO deck_members(deck_id,user_id,permission) VALUES(?,?,?)
-                        ON CONFLICT(deck_id,user_id) DO UPDATE SET permission=excluded.permission
+                        ON DUPLICATE KEY UPDATE permission=VALUES(permission)
                         WHERE deck_members.permission='viewer' AND excluded.permission='editor'
                         """, deck, account, row.get("permission"));
             }

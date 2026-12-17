@@ -186,8 +186,13 @@ final class CloudWorkbench {
         return true;
     }
 
-    JsonObject gallery(HttpExchange exchange, String query, String before) {
-        String path = "/api/gallery?q=" + encode(query);
+    JsonObject admin(HttpExchange exchange, JsonObject input) {
+        return json(request("POST", "/api/admin", requireSession(exchange), "application/json",
+                input.toString().getBytes(StandardCharsets.UTF_8), MAX_JSON));
+    }
+
+    JsonObject gallery(HttpExchange exchange, String query, String before, String page) {
+        String path = "/api/gallery?q=" + encode(query) + "&page=" + encode(page);
         if (!before.isEmpty()) {
             path += "&before=" + encode(before);
         }
@@ -198,8 +203,8 @@ final class CloudWorkbench {
         return json(request("GET", "/api/gallery/" + id, null, null, null, MAX_JSON));
     }
 
-    Image galleryImage(long id, String variant) {
-        var response = request("GET", "/api/gallery/" + id + variant, null, null, null, ImageFiles.MAX_BYTES);
+    Image galleryImage(HttpExchange exchange, long id, String variant) {
+        var response = request("GET", "/api/gallery/" + id + variant, current(exchange), null, null, ImageFiles.MAX_BYTES);
         requireSuccess(response);
         if (!"image/png".equals(response.contentType()) && !"image/jpeg".equals(response.contentType())) {
             throw invalidResponse();

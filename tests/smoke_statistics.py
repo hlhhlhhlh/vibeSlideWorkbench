@@ -1,10 +1,9 @@
 """Run after mvn package: python tests/smoke_statistics.py."""
-from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
 import io
-import sqlite3
-import tempfile
+from mysql_fixture import Fixture, settings as mysql_settings
+from mysql_fixture import test_directory
 
 from smoke_coursework import JAR, workbench
 
@@ -34,22 +33,21 @@ def smoke(root):
         other, (foreign,) = create("另一个项目", ["不可见"])
 
     # Seed priced attempts offline, including a retry whose source is outside the filter.
-    with closing(sqlite3.connect(data / "slidebranch.db")) as db, db:
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("INSERT INTO assets VALUES(1,'test','test.png','image/png',1,1,1,NULL,NULL)")
-        source = job(db, a, 100, failed=True, day="2026-01-01")
-        retry = job(db, a, 100, retry=source)
-        job(db, b, 100)
-        job(db, c, 50)
-        job(db, c, None)
-        job(db, c, 300, failed=True)
-        for _ in range(30):
-            job(db, a, 0)
-        job(db, a, 500, day="2026-01-03")
-        job(db, foreign, 700)
-        db.execute("UPDATE slides SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", (b,))
-        db.execute("INSERT INTO workbench_identities(id,name,kind) VALUES(1,'fixture@example.test','cloud')")
-        db.execute("UPDATE decks SET owner_id=1 WHERE id=?", (other,))
+    db = Fixture(data)
+    db.execute("INSERT INTO assets VALUES(1,'test','test.png','image/png',1,1,1,NULL,NULL)")
+    source = job(db, a, 100, failed=True, day="2026-01-01")
+    retry = job(db, a, 100, retry=source)
+    job(db, b, 100)
+    job(db, c, 50)
+    job(db, c, None)
+    job(db, c, 300, failed=True)
+    for _ in range(30):
+        job(db, a, 0)
+    job(db, a, 500, day="2026-01-03")
+    job(db, foreign, 700)
+    db.execute("UPDATE slides SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", (b,))
+    db.execute("INSERT INTO workbench_identities(id,name,kind) VALUES(1,'fixture@example.test','cloud')")
+    db.execute("UPDATE decks SET owner_id=1 WHERE id=?", (other,))
 
     with workbench(root, data) as api:
         base = f"/decks/{deck}/statistics"
@@ -79,6 +77,6 @@ def smoke(root):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="statistics-smoke-", dir=JAR.parent) as directory:
+    with test_directory(prefix="statistics-smoke-", dir=JAR.parent) as directory:
         smoke(Path(directory))
     print("Page cost ranks, shares, cumulative costs, retry details, access checks and Word passed.")

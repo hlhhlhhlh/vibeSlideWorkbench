@@ -1,5 +1,8 @@
 # 云端部署
 
+部署本分支时，先在云端的 MySQL 8.4 空库中执行 `src/main/resources/mysql-cloud.sql`。有旧账号或旧图库时请改用 [迁移流程](implementation.md)。在云服务进程环境中设置 `SLIDEBRANCH_MYSQL_URL`、`SLIDEBRANCH_MYSQL_USER` 和 `SLIDEBRANCH_MYSQL_PASSWORD`。首次邮箱验证后需要管理员审核，发布图片同样需要审核。管理员由 `SLIDEBRANCH_CLOUD_ADMIN_EMAIL` 指定，首次验证直接启用。
+
+
 云端 JAR 运行在有 systemd 的 Linux 服务器上。服务器需要 Java 21、Bash、`curl`、`flock` 和 SSH 服务。
 
 ## 服务器首次配置

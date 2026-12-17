@@ -11,8 +11,6 @@ const cloudUploadLimit = 20 * 1024 * 1024;
 let cloudStatus = { configured: false, user: null, login_available: false, local: true };
 let cloudLoginInProgress = false;
 let cloudGalleryRequest = 0;
-let cloudGalleryQuery = "";
-let cloudGalleryNext = null;
 let cloudUploadNode = null;
 
 function renderCloudAccount() {
@@ -27,10 +25,12 @@ function renderCloudAccount() {
     }
     $("cloud-gallery-tools").hidden = !configured;
     $("cloud-upload").hidden = !user;
+    $("open-admin").hidden = !user?.admin;
+    if (!user?.admin) $("admin-panel").close();
     $("settings-button").hidden = !cloudStatus.local;
 
     let label = "邮箱登录";
-    let accountMessage = "用邮箱接收 6 位验证码。首次验证成功后会自动创建云端账号。";
+    let accountMessage = "用邮箱接收 6 位验证码。首次验证后提交注册申请，审核通过后可登录。";
     let galleryMessage = "访客可浏览图片，登录后可以上传。";
     if (!configured) {
         accountMessage = "此工作台还未配置云端地址。请在 slidebranch-cloud.env 中设置地址后重启。";
@@ -182,52 +182,28 @@ async function signOutOfCloud() {
     }
 }
 
-async function loadCloudGallery(append = false) {
+async function loadCloudGallery(page = 1) {
     const list = $("cloud-gallery");
     const status = $("cloud-gallery-status");
-    const more = $("cloud-more");
-    if (append && cloudGalleryNext === null) {
-        return;
-    }
+    const pager = $("cloud-more");
     const request = ++cloudGalleryRequest;
-    if (!append) {
-        list.replaceChildren();
-        cloudGalleryQuery = $("cloud-search").value.trim();
-        cloudGalleryNext = null;
-    }
-    more.hidden = true;
+    list.replaceChildren();
+    pager.hidden = true;
     if (!cloudStatus.configured) {
         status.textContent = "";
         return;
     }
-
-    const params = new URLSearchParams({ q: cloudGalleryQuery });
-    if (append) {
-        params.set("before", cloudGalleryNext);
-    }
+    const q = $("cloud-search").value.trim();
     status.textContent = "正在加载云端图片…";
     try {
-        const { items, next_before: nextBefore } = await api("/cloud/gallery?" + params);
-        if (request !== cloudGalleryRequest) {
-            return;
-        }
-        for (const item of items) {
-            list.append(cloudGalleryCard(item));
-        }
-        cloudGalleryNext = nextBefore ?? null;
-        more.hidden = cloudGalleryNext === null;
-        if (append || items.length > 0) {
-            status.textContent = "";
-        } else if (cloudGalleryQuery) {
-            status.textContent = "没有符合条件的图片。";
-        } else {
-            status.textContent = "还没有人分享参考图。";
-        }
+        const {items, pages} = await api("/cloud/gallery?" + new URLSearchParams({q, page}));
+        if (request !== cloudGalleryRequest) return;
+        if (!items.length && page > 1) return loadCloudGallery();
+        for (const item of items) list.append(cloudGalleryCard(item));
+        renderPager(pager, page, pages, next => loadCloudGallery(next));
+        status.textContent = items.length ? "" : q ? "没有符合条件的图片。" : "还没有人分享参考图。";
     } catch (error) {
-        if (request === cloudGalleryRequest) {
-            status.textContent = error.message;
-            more.hidden = cloudGalleryNext === null;
-        }
+        if (request === cloudGalleryRequest) status.textContent = error.message;
     }
 }
 
@@ -374,7 +350,7 @@ async function publishCloudImage(event) {
             await api("/cloud/nodes/" + cloudUploadNode + "/share", "POST", { name, tags });
         }
         cloudUploadDialog.close();
-        toast("图片已发布到云端图库。");
+        toast("图片已提交，审核通过后公开。");
         if (cloudDialog.open) {
             await loadCloudGallery();
         }
@@ -403,9 +379,6 @@ $("cloud-search-form").onsubmit = (event) => {
     event.preventDefault();
     void loadCloudGallery();
 };
-$("cloud-more").onclick = () => {
-    void loadCloudGallery(true);
-};
 $("cloud-file").onchange = (event) => {
     const file = event.currentTarget.files[0];
     const field = $("cloud-name");
@@ -423,3 +396,63 @@ cloudUploadDialog.addEventListener("cancel", (event) => {
 void refreshCloudStatus().catch(() => {
     // 打开云端图库时会重新读取账号状态。
 });
+
+let reviewRequest = 0;
+async function loadReview(page = 1, action = {}) {
+    const request = ++reviewRequest;
+    const tab = $("review-tab").value;
+    const search = $("review-search").value.trim() || undefined;
+    const list = $("review-items");
+    const summary = $("review-summary");
+    list.replaceChildren();
+    $("review-pages").replaceChildren();
+    summary.textContent = "正在查询…";
+    try {
+        const result = await api("/cloud/admin", "POST", {tab, search, page: String(page), ...action});
+        if (request !== reviewRequest || !cloudStatus.user?.admin) return;
+        page = Math.min(page, result.pages);
+        summary.textContent = "待审账号 " + result.users + "　待审素材 " + result.images +
+            "　累计审核通过率 " + result.rate + "%　查询结果 " + result.count + " 条";
+        const events = {registration:"注册申请", login:"登录", upload:"提交素材", user_approved:"注册通过",
+            user_rejected:"注册驳回", image_approved:"素材通过", image_rejected:"素材驳回"};
+        for (const item of result.items) {
+            const row = element("div", undefined, "review-bar review-row");
+            if (tab === "image") {
+                const preview = element("a");
+                preview.href = "/api/cloud/gallery/" + item.id + "/image";
+                preview.target = "_blank";
+                preview.rel = "noopener";
+                const thumb = element("img");
+                thumb.src = "/api/cloud/gallery/" + item.id + "/thumbnail";
+                thumb.alt = "打开原图";
+                preview.append(thumb);
+                row.append(preview);
+            }
+            const text = tab === "log" ? item.label.replace(/ · (\w+) #/, (_, key) => " · " + (events[key] || key) + " #") : item.label;
+            const label = element("div", text);
+            label.append(element("small", item.time + " UTC"));
+            row.append(label);
+            if (tab !== "log") {
+                const decide = decision => loadReview(page, {decision, id: String(item.id)});
+                row.append(button("通过", () => decide("approved")), button("驳回", () => decide("rejected"), "ghost"));
+            }
+            list.append(row);
+        }
+        if (!result.items.length) list.append(element("p", "暂无记录"));
+        renderPager($("review-pages"), page, result.pages, next => loadReview(next));
+    } catch (error) {
+        if (request === reviewRequest) summary.textContent = error.message;
+    }
+}
+$("open-admin").onclick = () => {
+    $("admin-panel").showModal();
+    loadReview();
+};
+$("review-tab").onchange = () => {
+    $("review-search").value = "";
+    loadReview();
+};
+$("review-filter").onsubmit = event => {
+    event.preventDefault();
+    loadReview();
+};

@@ -2,6 +2,10 @@
 
 SlideBranch 用整页图片制作演示稿。每页可以保存多个生成、上传或编辑得到的图片版本，采用的版本用于导出。
 
+## MySQL 8.4 版
+
+首次部署请先阅读 [实现报告与运行步骤](docs/implementation.md)。本机已经初始化的实例使用 `python local_mysql.py start` 和 `python local_mysql.py app` 启动。请勿重复初始化。管理员从工作台右上角的账号面板进入「审核与日志」。
+
 ## 客户端与云端
 
 | 构建产物 | 运行位置 | 职责 |
@@ -9,16 +13,17 @@ SlideBranch 用整页图片制作演示稿。每页可以保存多个生成、�
 | `target/slidebranch.jar` | 用户电脑，使用时启动 | 桌面启动器、浏览器编辑界面、本地 HTTP API、项目与素材库、局域网协作、生图与导出队列、回收站。通过 `CloudWorkbench` 连接共享图库。 |
 | `target/slidebranch-cloud.jar` | 云服务器，持续运行 | 邮箱验证码与会话、SMTP 发信、共享图库网页与 API、共享图片和缩略图存储。 |
 
-源码在 `src/main`。在仓库根目录运行 `mvn package` 可构建两个可执行 JAR。项目、候选图、生成任务及导出存入工作台的 `SLIDEBRANCH_DATA`。云端的 `SLIDEBRANCH_CLOUD_DATA` 存放云端账号、会话和主动发布的共享图片。局域网协作访问项目主机的工作台，主机需保持运行。
+源码在 `src/main`。在仓库根目录运行 `mvn package` 可构建两个可执行 JAR。项目、任务、账号、会话及图片元数据保存在 MySQL。素材和导出文件存入工作台的 `SLIDEBRANCH_DATA`。云端的 `SLIDEBRANCH_CLOUD_DATA` 存放主动发布的共享图片。局域网协作访问项目主机的工作台，主机需保持运行。
 
 ## 本地运行
 
 需要 JDK 21 和 Maven。Windows 上若 `java -version` 显示 Java 8，先在当前 PowerShell 中设置 JDK 路径。下面是这台电脑上的示例。
 
 ```powershell
-$env:JAVA_HOME = 'D:\back\JAVA_21'
+$env:JAVA_HOME = 'D:\java'
 mvn package
-& "$env:JAVA_HOME\bin\java.exe" -jar target/slidebranch.jar
+python local_mysql.py start
+python local_mysql.py app
 ```
 
 打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。Windows 新安装 Maven 后，新开 PowerShell 以加载更新的 PATH。
@@ -35,7 +40,7 @@ mvn package
 
 Excel 模板由工作台按原 JSON 文稿格式的字段生成。含页面的项目可导出当前页序、文字与风格，最多 500 页、8 MB。图片、任务和历史版本保留在原项目。导入使用现有文稿事务，任一页校验失败会回滚整个项目。统计从现有任务及页面表查询，包含被删除页面上的历史任务和重试。采用进度取当前有效页面。
 
-`mvn package` 构建后，运行 `python tests/smoke_coursework.py` 可在临时目录复测。两项功能使用现有 SQLite 表、JDBC 与 Apache POI。
+`mvn package` 构建后，运行 `python tests/smoke_coursework.py` 可在临时目录复测。两项功能使用MySQL 表、JDBC 与 Apache POI。
 
 ## Electron 打包
 
@@ -52,14 +57,14 @@ Excel 模板由工作台按原 JSON 文稿格式的字段生成。含页面的�
 ### 多台电脑分工编辑
 
 1. 在主机配置队友也能访问的云服务。打开演示稿，点「邀请协作」，用邮箱验证码登录，再选择权限并生成链接。首次生成链接时，工作台把本地项目绑定给当前云端账号，并开启局域网共享。
-2. 将链接发给同一局域网的队友。队友打开链接，使用白名单内的邮箱完成验证，点「返回工作台」后即可加入。项目所有者可用邮箱调整已登录过该工作台的协作者权限。
+2. 将链接发给同一局域网的队友。队友打开链接，使用白名单内的邮箱完成验证，首次注册需管理员通过，再次登录后点「返回工作台」加入。项目所有者可用邮箱调整已登录过该工作台的协作者权限。
 3. 邀请链接有效期为 24 小时。生成新链接会替换旧链接，也可主动撤销。移除成员或把编辑者降为查看者时，当前链接一并失效。
 
 邀请使用同一局域网的工作台 HTTP 地址，邮箱验证码在云端页面输入。主机需保持工作台运行。若防火墙拦截，可在可信专用网络允许 Java 的入站访问。也可用 `SLIDEBRANCH_BIND` 手动指定共享使用的私有 IPv4 地址，主机仍通过启动时显示的回环地址操作本地项目。
 
 ### 云端账号与共享图库
 
-共享图库允许访客浏览。通过邮箱验证码登录后，成员可以上传图片并撤回自己的分享。将项目中的候选图发布到公开图库需要项目所有者权限。浏览者可将图片复制到本地素材库，再拖入项目。局域网成员可以新增和使用工作区素材。编辑或移除工作区素材需在项目主机上操作。项目、候选图和导出保存在本机的数据目录。
+共享图库允许访客浏览审核通过的图片。通过邮箱验证码登录后，成员可以上传图片并撤回自己的分享。将项目中的候选图发布到公开图库需要项目所有者权限。浏览者可将图片复制到本地素材库，再拖入项目。局域网成员可以新增和使用工作区素材。编辑或移除工作区素材需在项目主机上操作。项目记录保存在 MySQL，候选图和导出文件保存在本机的数据目录。
 
 在仓库根目录运行 `mvn package`，将生成的 `target/slidebranch-cloud.jar` 上传至安装了 Java 21 的服务器。在 Bash 中配置以下变量并启动服务。
 
@@ -85,7 +90,8 @@ ssh -N -L 127.0.0.1:8090:127.0.0.1:8090 ubuntu@SERVER_IPV4
 
 ```powershell
 $env:SLIDEBRANCH_CLOUD_URL = 'http://127.0.0.1:8090'
-& "$env:JAVA_HOME\bin\java.exe" -jar target/slidebranch.jar
+python local_mysql.py start
+python local_mysql.py app
 ```
 
 通过工作台显示的 `127.0.0.1` 地址打开，点「邮箱登录」测试本机登录，也可直接打开 `http://127.0.0.1:8090` 浏览图库。直接部署时，服务器与 Electron 都可使用 `SLIDEBRANCH_CLOUD_ORIGIN` 指定同一个云端地址。默认使用 HTTPS，IPv4 HTTP 测试可将 `SLIDEBRANCH_CLOUD_ALLOW_HTTP` 设为 `true`。Electron 读取 `SlideBranch.exe` 同目录的 `slidebranch-cloud.env`，服务器读取 systemd 的 `cloud.env`。反向代理对 `/authorize` 及其子路径按来源 IP 限流。HTTP 连接不会加密浏览器与云服务之间的验证码、会话和上传内容。
@@ -112,7 +118,7 @@ $env:SLIDEBRANCH_CLOUD_URL = 'http://127.0.0.1:8090'
 
 ```powershell
 $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI Key' -AsSecureString)).Password
-& 'D:\back\JAVA_21\bin\java.exe' -jar target/slidebranch.jar
+& 'D:\java\bin\java.exe' -jar target/slidebranch.jar
 ```
 
 启动信息中的 `[rightapi]` 表示已选择中转服务。默认使用 `gpt-image-2` 和 1536×864，可通过 `IMAGE_MODEL` 和 `IMAGE_SIZE` 修改。服务地址默认是 `https://api.site/v1`，覆盖时使用 `RIGHTAPI_BASE`。同时配置两种密钥时，新任务优先使用 RightAPI。
@@ -129,7 +135,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 | `IMAGE_API_BASE` | `https://api.openai.com/v1` | 图像 API 基地址 |
 | `IMAGE_MODEL` | `gpt-image-2` | 模型名称 |
 | `IMAGE_SIZE` | `1536x864` | 模型输出尺寸，根据所用服务调整 |
-| `SLIDEBRANCH_DATA` | `data` | SQLite、素材和导出目录 |
+| `SLIDEBRANCH_DATA` | `data` | 素材和导出目录 |
 | `SLIDEBRANCH_PORT` | `8080` | 本地 HTTP 端口 |
 
 原图生成调用 `POST /images/generations`，修改调用 `POST /images/edits`，编辑图像以 multipart 字段 `image[]` 提交。适配器读取响应的 `data[0].b64_json`，接收 PNG 或 JPEG。自定义服务需要提供兼容的接口。
@@ -158,7 +164,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 ## 数据关系
 
-工作台使用 SQLite，启动时执行 [schema.sql](src/main/resources/schema.sql)。图片存为文件，SQLite 按 SHA-256 记录和复用素材。
+工作台初始化使用 [mysql.sql](src/main/resources/mysql.sql)。图片存为文件，MySQL 按 SHA-256 记录和复用素材。
 
 | 表 | 关系与用途 |
 | --- | --- |
@@ -173,7 +179,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 | `export_items` | 按导出页序保存当时选中的节点 |
 | `project_activity` | 记录一次项目操作及其操作者，可关联被改动的页面和所用的项目版本 |
 
-外键与触发器限制选图和父节点归属，节点生成后保持不可变。模型调用在数据库事务之外执行，成功后用短事务写入节点和状态。重启后会继续处理排队任务，中断的执行中任务标记为失败，可以从界面重试生成。导出时先保存图片和顺序的快照，再生成 16:9 文件。其他比例的图片按原比例居中，完整保留画面。完整的 15 张业务表和候选键见[本地数据库设计](docs/database-design.md)。
+外键与触发器限制选图和父节点归属，节点生成后保持不可变。模型调用在数据库事务之外执行，成功后用短事务写入节点和状态。重启后会继续处理排队任务，中断的执行中任务标记为失败，可以从界面重试生成。导出时先保存图片和顺序的快照，再生成 16:9 文件。其他比例的图片按原比例居中，完整保留画面。工作台的 15 张业务表和候选键见[本地数据库设计](docs/database-design.md)。
 
 备份工作台时先停止应用，再复制整个本地数据目录。
 
@@ -248,6 +254,6 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 首页项目卡片展示实际图片文件加导出文件的占用空间，包含回收站页面仍保留的文件，每个项目内部按文件去重。共享文件会分别计入引用它的项目，所有项目数字之和可能大于磁盘的实际总占用。数据库、设置与临时文件不计入此数字。
 
-数据库启动时迁移至版本 12。首次启用回收站保留期时，旧库中已删除的项目和页面从升级时起保留 30 天。
+迁移保留原回收站时间和清理期限。
 
 设置中的“同时生图任务数”保存到本机 settings.properties，保存后立即生效，重启后保留。调小数值时已运行的任务继续完成，新任务等到空位后启动。GET /api/settings 返回 generationConcurrency，POST /api/settings 可传非负整数 generationConcurrency，旧调用省略该字段时保留原值。

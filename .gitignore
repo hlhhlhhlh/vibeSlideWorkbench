@@ -10,7 +10,7 @@
 *.msi
 *.zip
 
-# Local runtime data: SQLite DB, settings (may hold API keys), generated images, exports
+# Local runtime data: MySQL instance, settings (may hold API keys), generated images, exports
 /data/
 /cloud-data/
 *.db
@@ -25,6 +25,8 @@ settings.properties
 # Secrets
 .env
 .env.*
+
+__pycache__/
 
 # IDE
 /.idea/

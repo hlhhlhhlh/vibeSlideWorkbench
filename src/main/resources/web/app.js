@@ -301,7 +301,7 @@ function renderProjects() {
         empty.append(emptyIcon("search"), element("h3", "没有匹配的项目"), reset);
         grid.append(empty);
     }
-    for (const deck of decks) {
+    for (const deck of pagedItems(grid, decks, query + sort, renderProjects)) {
         grid.append(projectCard(deck));
     }
 }
@@ -637,7 +637,7 @@ function renderLibrary() {
     if (state.library.items.length === 0) {
         list.append(element("p", all.length ? "没有符合条件的素材。" : "还没有素材。点「上传」添加图片。", "muted gallery-empty"));
     }
-    for (const item of state.library.items) {
+    for (const item of pagedItems(list, state.library.items, state.library.tag + ":" + state.library.items.map(i => i.id).join(","), renderLibrary)) {
         const card = element("div", undefined, "library-card");
         card.draggable = true;
         card.title = item.name + "（拖到左侧页面加入候选图）";
@@ -1993,3 +1993,44 @@ setInterval(() => {
     void refresh().catch(() => {});
 }, 1400);
 
+
+function renderPager(container, page, pages, change) {
+    container.replaceChildren();
+    container.hidden = pages <= 1;
+    if (pages <= 1) return;
+    const field = element("input");
+    Object.assign(field, {type: "number", min: "1", max: String(pages), value: String(page)});
+    field.setAttribute("aria-label", "目标页码");
+    const jump = () => {
+        if (field.value && field.reportValidity()) change(Number(field.value));
+    };
+    field.onkeydown = e => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            jump();
+        }
+    };
+    container.classList.add("review-bar");
+    container.append(button("上一页", () => change(page - 1), "ghost", page <= 1),
+        element("span", page + " / " + pages), button("下一页", () => change(page + 1), "ghost", page >= pages),
+        field, button("跳转", jump, "ghost"));
+}
+
+function pagedItems(list, items, key, render) {
+    const size = 12;
+    const pages = Math.max(1, Math.ceil(items.length / size));
+    if (!list.pager) {
+        list.pager = element("div");
+        list.after(list.pager);
+    }
+    const page = list.pageKey === key ? Math.min(list.currentPage, pages) : 1;
+    list.pageKey = key;
+    list.currentPage = page;
+    renderPager(list.pager, page, pages, next => {
+        list.currentPage = next;
+        render();
+        list.scrollTop = 0;
+        list.scrollIntoView({block: "nearest"});
+    });
+    return items.slice((page - 1) * size, page * size);
+}

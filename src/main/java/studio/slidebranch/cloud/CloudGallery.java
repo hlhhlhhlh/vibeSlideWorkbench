@@ -18,7 +18,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -50,12 +49,10 @@ final class CloudGallery {
     private static final Gson JSON = new Gson();
     private static final Pattern ITEM_PATH = Pattern.compile("/api/gallery/([1-9][0-9]{0,18})(?:/(image|thumbnail))?");
     private static final Pattern MANAGED_FILE = Pattern.compile("[0-9a-f-]{36}(?:\\.png|\\.jpeg|-preview\\.png)");
-    private static final String SELECT_IMAGES = """
+    private static final String IMAGE_COLUMNS = """
             SELECT id, user_id, name, tags_json, format, storage_id, width, height, byte_size, created_at
-            FROM images
             """;
     private final Path files;
-    private final String databaseUrl;
     private final CloudAuth auth;
     private final Semaphore uploads = new Semaphore(2);
 
@@ -64,7 +61,7 @@ final class CloudGallery {
                         @SerializedName("created_at") String createdAt,
                         @SerializedName("can_delete") boolean canDelete) {}
 
-    private record Page(List<Item> items, @SerializedName("next_before") Long nextBefore) {}
+    private record Page(List<Item> items, @SerializedName("next_before") Long nextBefore, long pages) {}
 
     private record ImageData(BufferedImage pixels, String format) {}
 
@@ -84,26 +81,8 @@ final class CloudGallery {
         this.auth = auth;
         Path directory = Files.createDirectories(data.resolve("gallery"));
         files = Files.createDirectories(directory.resolve("images"));
-        databaseUrl = "jdbc:sqlite:" + directory.resolve("gallery.db");
-        try (var connection = connect(); var statement = connection.createStatement()) {
-            statement.execute("PRAGMA journal_mode = WAL");
-            statement.execute("""
-                    CREATE TABLE IF NOT EXISTS images (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        user_id INTEGER NOT NULL,
-                        name TEXT NOT NULL,
-                        tags_json TEXT NOT NULL,
-                        format TEXT NOT NULL CHECK (format IN ('png', 'jpeg')),
-                        storage_id TEXT NOT NULL UNIQUE,
-                        width INTEGER NOT NULL,
-                        height INTEGER NOT NULL,
-                        byte_size INTEGER NOT NULL,
-                        thumbnail_bytes INTEGER NOT NULL,
-                        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-                    )
-                    """);
-        }
-        cleanUnreferencedFiles();
+        // An empty or mismatched remote database must never cause deletion of existing files.
+        if (Boolean.getBoolean("slidebranch.gallery.cleanup")) cleanUnreferencedFiles();
     }
 
     void handle(HttpExchange exchange, String method, String path) throws Exception {
@@ -173,34 +152,41 @@ final class CloudGallery {
         if (!cursor.isEmpty()) {
             before = parseId(cursor);
         }
+        long page = parseId(first(parameters, "page", "1"));
+        if (page > 10000000) throw new Problem(400, "页码超出范围");
+        long pages = 1;
         List<Item> items = new ArrayList<>();
         Long nextBefore = null;
-        try (var connection = connect(); var statement = connection.prepareStatement(SELECT_IMAGES + """
-                WHERE id < ? AND (? = '' OR instr(lower(name), lower(?)) > 0 OR EXISTS (
-                    SELECT 1 FROM json_each(tags_json) WHERE instr(lower(value), lower(?)) > 0
-                )) ORDER BY id DESC LIMIT ?
+        try (var connection = connect(); var statement = connection.prepareStatement(IMAGE_COLUMNS + """
+                , COUNT(*) OVER () AS matches_total FROM images
+                WHERE state='approved' AND id < ? AND (? = '' OR instr(lower(name), lower(?)) > 0 OR EXISTS (
+                    SELECT 1 FROM JSON_TABLE(tags_json,'$[*]' COLUMNS(tag VARCHAR(320) PATH '$')) AS jt WHERE instr(lower(tag), lower(?)) > 0
+                )) ORDER BY id DESC LIMIT ? OFFSET ?
                 """)) {
             statement.setLong(1, before);
             statement.setString(2, search);
             statement.setString(3, search);
             statement.setString(4, search);
             statement.setInt(5, PAGE_SIZE + 1);
+            statement.setLong(6,(page-1)*PAGE_SIZE);
             try (var rows = statement.executeQuery()) {
                 while (rows.next()) {
                     if (items.size() == PAGE_SIZE) {
                         nextBefore = items.getLast().id();
                         break;
                     }
+                    pages = (rows.getLong("matches_total")+PAGE_SIZE-1)/PAGE_SIZE;
                     items.add(storedImage(rows, user).item());
                 }
             }
         }
-        return new Page(items, nextBefore);
+        return new Page(items, nextBefore, pages);
     }
 
     private StoredImage item(long id, CloudAuth.User user) throws SQLException {
-        try (var connection = connect(); var statement = connection.prepareStatement(SELECT_IMAGES + "WHERE id = ?")) {
+        try (var connection = connect(); var statement = connection.prepareStatement(IMAGE_COLUMNS + "FROM images WHERE id = ? AND (state='approved' OR ?)")) {
             statement.setLong(1, id);
+            statement.setBoolean(2, user != null && user.admin());
             try (var row = statement.executeQuery()) {
                 if (!row.next()) {
                     throw new Problem(404, "共享图片不存在。");
@@ -220,7 +206,7 @@ final class CloudGallery {
     }
 
     private void image(HttpExchange exchange, long id, boolean thumbnail) throws IOException, SQLException {
-        StoredImage asset = item(id, null);
+        StoredImage asset = item(id, auth.current(exchange));
         String filename = asset.filename();
         String mime = "image/" + asset.format();
         if (thumbnail) {
@@ -348,8 +334,8 @@ final class CloudGallery {
             long id;
             try (var statement = connection.prepareStatement("""
                     INSERT INTO images(user_id, name, tags_json, format, storage_id, width, height, byte_size, thumbnail_bytes)
-                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-                    """)) {
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, java.sql.Statement.RETURN_GENERATED_KEYS)) {
                 statement.setLong(1, userId);
                 statement.setString(2, fields.name());
                 statement.setString(3, JSON.toJson(fields.tags()));
@@ -359,7 +345,8 @@ final class CloudGallery {
                 statement.setInt(7, data.pixels().getHeight());
                 statement.setLong(8, imageBytes);
                 statement.setLong(9, thumbnailBytes);
-                try (var row = statement.executeQuery()) {
+                statement.executeUpdate();
+                try (var row = statement.getGeneratedKeys()) {
                     if (!row.next()) {
                         throw new SQLException("Shared image insert did not return an ID");
                     }
@@ -380,7 +367,7 @@ final class CloudGallery {
     private static void enforceQuota(Connection connection, long userId, long bytes) throws SQLException {
         try (var statement = connection.prepareStatement("""
                 SELECT coalesce(sum(byte_size + thumbnail_bytes), 0),
-                       coalesce(sum(byte_size + thumbnail_bytes) FILTER (WHERE user_id = ?), 0) FROM images
+                       coalesce(sum(IF(user_id = ?,byte_size + thumbnail_bytes,0)), 0) FROM images
                 """)) {
             statement.setLong(1, userId);
             try (var row = statement.executeQuery()) {
@@ -437,19 +424,12 @@ final class CloudGallery {
         try {
             Files.deleteIfExists(path);
         } catch (IOException unavailable) {
-            System.err.println("Could not remove an unused cloud gallery file; cleanup will retry at startup.");
+            System.err.println("Could not remove an unused cloud gallery file. Check gallery storage.");
         }
     }
 
     private Connection connect() throws SQLException {
-        var connection = DriverManager.getConnection(databaseUrl);
-        try (var statement = connection.createStatement()) {
-            statement.execute("PRAGMA busy_timeout = 5000");
-        } catch (SQLException failure) {
-            connection.close();
-            throw failure;
-        }
-        return connection;
+        return studio.slidebranch.shared.MySql.open();
     }
 
     private static UploadFields uploadFields(HttpExchange exchange) {

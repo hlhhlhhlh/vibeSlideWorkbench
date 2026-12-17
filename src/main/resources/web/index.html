@@ -959,8 +959,20 @@
         <p id="cloud-sign-in-status" class="muted" role="status"></p>
         <div class="account-actions">
             <button id="cloud-account-login" class="primary" type="button" hidden>使用邮箱验证码登录</button>
+            <button id="open-admin" type="button" hidden>审核与日志</button>
             <button id="cloud-account-logout" class="ghost" type="button" hidden>退出云端账号</button>
         </div>
+    </dialog>
+    <dialog id="admin-panel" aria-label="审核与日志">
+        <div class="review-bar"><h2>审核与日志</h2><button type="button" data-close="admin-panel">关闭</button></div>
+        <p id="review-summary" aria-live="polite"></p>
+        <form id="review-filter" class="review-bar">
+            <select id="review-tab" aria-label="列表"><option value="user">注册审核</option><option value="image">素材审核</option><option value="log">操作日志</option></select>
+            <input id="review-search" placeholder="邮箱、名称或事件" maxlength="100" aria-label="查询条件">
+            <button type="submit">查询</button>
+        </form>
+        <div id="review-items"></div>
+        <div id="review-pages"></div>
     </dialog>
     <dialog id="cloud-dialog" aria-labelledby="cloud-title">
         <div class="dialog-header">
@@ -982,7 +994,7 @@
         </div>
         <p id="cloud-gallery-status" class="muted cloud-gallery-status" role="status"></p>
         <div id="cloud-gallery" class="cloud-gallery"></div>
-        <button id="cloud-more" type="button" class="ghost" hidden>加载更多图片</button>
+        <div id="cloud-more" hidden></div>
     </dialog>
     <dialog id="cloud-upload-dialog" aria-labelledby="cloud-upload-title">
         <form id="cloud-upload-form" class="settings-form">
@@ -1004,11 +1016,11 @@
                 <label for="cloud-tags">标签</label>
                 <input id="cloud-tags" maxlength="900" placeholder="例如：配色, 封面">
             </div>
-            <p class="notice">发布后，任何访问云端图库的人都可以浏览和保存这张图片。</p>
+            <p class="notice">管理员审核通过后，任何访问云端图库的人都可以浏览和保存这张图片。</p>
             <p id="cloud-upload-status" class="muted" role="status" hidden></p>
             <div class="dialog-actions">
                 <button type="button" class="ghost" data-close="cloud-upload-dialog">取消</button>
-                <button id="cloud-publish" type="submit" class="primary">发布到云端图库</button>
+                <button id="cloud-publish" type="submit" class="primary">提交审核</button>
             </div>
         </form>
     </dialog>

@@ -38,7 +38,7 @@ final class Studio {
     // 首页的项目列表：页数、封面（第一页采用的图片）和最近修改时间
     List<Map<String, Object>> decks(Collaboration.Client client) throws Exception {
         var rows = db.rows("""
-                WITH client(id,local) AS (VALUES (?,?))
+                WITH client(id,local) AS (SELECT ?,?)
                 SELECT d.id, d.title, d.created_at,
                     CASE WHEN d.owner_id IS NULL OR d.owner_id=client.id THEN 'owner' ELSE m.permission END AS access,
                     (SELECT COUNT(*) FROM slides s WHERE s.deck_id=d.id AND s.deleted_at IS NULL) AS slide_count,
@@ -82,7 +82,7 @@ final class Studio {
                         """, id),
                 "nodes", db.rows("""
                         SELECT n.*, n.job_id AS generation_job_id, j.source_node_id AS parent_id,
-                            json_extract(COALESCE(j.requirements_snapshot_json, n.requirements_snapshot_json), '$.revision') AS board_id,
+                            CAST(json_extract(COALESCE(j.requirements_snapshot_json, n.requirements_snapshot_json), '$.revision') AS UNSIGNED) AS board_id,
                             j.instruction, j.provider
                         FROM image_node_details n JOIN slides s ON s.id=n.slide_id
                         LEFT JOIN generation_job_details j ON j.id=n.job_id
@@ -240,12 +240,11 @@ final class Studio {
                 return number(current, "requirements_revision");
             }
             long revision = expected + 1;
-            // The deferred FK is checked after both the pointer and new requirements row are written.
+            insertRequirements(slide, revision, type, text, content, style);
             if (db.execute("UPDATE slides SET requirements_revision=? WHERE id=? AND requirements_revision=? AND deleted_at IS NULL",
                     revision, slide, expected) != 1) {
                 throw new Problem(409, "页面要求已更新，请刷新后再试。");
             }
-            insertRequirements(slide, revision, type, text, content, style);
             return revision;
         });
     }
@@ -329,7 +328,7 @@ final class Studio {
     private long saveAsset(Images.Asset file) throws SQLException {
         db.execute("""
                 INSERT INTO assets(sha256, storage_key, mime_type, width, height, byte_size)
-                VALUES(?,?,?,?,?,?) ON CONFLICT(sha256) DO UPDATE SET purged_at=NULL, file_deleted_at=NULL
+                VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE purged_at=NULL, file_deleted_at=NULL
                 """, file.hash(), file.key(), file.mime(), file.width(), file.height(), file.size());
         return number(db.one("SELECT id FROM assets WHERE sha256=?", file.hash()), "id");
     }
@@ -502,7 +501,7 @@ final class Studio {
     // The original job supplies the input; the requested attempt supplies its own execution data.
     static final String JOB_BY_ID = """
             WITH RECURSIVE chain(id, previous) AS (
-                SELECT id, retry_of_job_id FROM generation_jobs WHERE id=?1
+                SELECT id, retry_of_job_id FROM generation_jobs WHERE id=?
                 UNION ALL
                 SELECT p.id, p.retry_of_job_id FROM chain c JOIN generation_jobs p ON p.id=c.previous
             )
@@ -518,11 +517,11 @@ final class Studio {
             FROM generation_jobs j
             JOIN generation_jobs root ON root.id=(SELECT id FROM chain WHERE previous IS NULL)
             JOIN slide_requirements r ON r.id=root.requirements_id
-            WHERE j.id=?1
+            WHERE j.id=?
             """;
 
     Map<String, Object> job(long id) throws SQLException {
-        return db.one(JOB_BY_ID, id);
+        return db.one(JOB_BY_ID, id, id);
     }
 
     Map<String, Object> costs(long deck) throws SQLException {

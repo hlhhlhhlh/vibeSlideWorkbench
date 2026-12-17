@@ -62,7 +62,7 @@ public final class CloudMain {
             if (lock == null) {
                 throw new IllegalStateException("此云端数据目录已有运行中的服务。");
             }
-            try (var auth = new CloudAuth(data.resolve("accounts.db"), admin, additionalEmails(), allowedEmailsFile,
+            try (var auth = new CloudAuth(admin, additionalEmails(), allowedEmailsFile,
                     mail, endpoint.availableOnNetwork());
                     var requests = Executors.newVirtualThreadPerTaskExecutor()) {
                 var gallery = new CloudGallery(data, auth);

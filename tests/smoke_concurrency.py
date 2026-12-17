@@ -1,10 +1,9 @@
 """Run after mvn package. Two authenticated clients edit the same temporary project."""
-from contextlib import closing
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-import sqlite3
-import tempfile
+from mysql_fixture import Fixture, settings as mysql_settings
+from mysql_fixture import test_directory
 import threading
 
 from smoke_cloud_session import CloudFixture, sign_in
@@ -22,11 +21,11 @@ def smoke(root, cloud):
         slide = alice.request(project + "/slides", {"title": "初稿"}, status=201)["id"]
         page = f"/slides/{slide}"
         node = alice.request(page + "/upload", single_pixel_png(), status=201)["id"]
-        with closing(sqlite3.connect(data / "slidebranch.db")) as db, db:
-            db.execute("UPDATE decks SET owner_id=(SELECT id FROM workbench_identities "
-                       "WHERE name='alice@example.test') WHERE id=?", (deck,))
-            db.execute("INSERT INTO deck_members(deck_id,user_id,permission) "
-                       "SELECT ?,id,'editor' FROM workbench_identities WHERE name='bob@example.test'", (deck,))
+        db = Fixture(data)
+        db.execute("UPDATE decks SET owner_id=(SELECT id FROM workbench_identities "
+                   "WHERE name='alice@example.test') WHERE id=?", (deck,))
+        db.execute("INSERT INTO deck_members(deck_id,user_id,permission) "
+                   "SELECT ?,id,'editor' FROM workbench_identities WHERE name='bob@example.test'", (deck,))
 
         initial = alice.request(project)["slides"][0]
         assert bob.request(project)["slides"][0] == initial
@@ -55,19 +54,19 @@ def smoke(root, cloud):
         bob.request(restore, {"edit_revision": edit + 2}, status=409)
         assert bob.request(project)["slides"][0]["selected_node_id"] == node
         bob.request(page + "/select", {"node": None, "edit_revision": edit + 3})
-        with closing(sqlite3.connect(data / "slidebranch.db")) as db:
-            assert db.execute("SELECT COUNT(*) FROM slide_requirements WHERE slide_id=?", (slide,)).fetchone() == (2,)
-            events = db.execute("SELECT action FROM project_activity WHERE slide_id=? ORDER BY id", (slide,))
-            assert [row[0] for row in events] == [
-                "PAGE_ADDED", "PAGE_RENAMED", "REQUIREMENTS_CHANGED", "IMAGE_ADOPTED", "IMAGE_UNADOPTED"
-            ]
+        db = Fixture(data)
+        assert db.execute("SELECT COUNT(*) FROM slide_requirements WHERE slide_id=?", (slide,)).fetchone() == (2,)
+        events = db.execute("SELECT action FROM project_activity WHERE slide_id=? ORDER BY id", (slide,))
+        assert [row[0] for row in events] == [
+            "PAGE_ADDED", "PAGE_RENAMED", "REQUIREMENTS_CHANGED", "IMAGE_ADOPTED", "IMAGE_UNADOPTED"
+        ]
         bob.request(restore, {"edit_revision": edit + 4})
         restored = alice.request(project)["slides"][0]
         assert restored["title"] == "初稿" and restored["requirements_revision"] == rev + 2
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="concurrency-", dir=JAR.parent) as directory:
+    with test_directory(prefix="concurrency-", dir=JAR.parent) as directory:
         with ThreadingHTTPServer(("127.0.0.1", 0), CloudFixture) as cloud:
             cloud.tickets, cloud.users = {}, {}
             cloud.disabled = cloud.unavailable = None

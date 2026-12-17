@@ -1,8 +1,7 @@
 """Run after mvn package: python tests/smoke_queue.py."""
-from contextlib import closing
 from pathlib import Path
-import sqlite3
-import tempfile
+from mysql_fixture import Fixture, settings as mysql_settings
+from mysql_fixture import test_directory
 import time
 
 from smoke_coursework import JAR, workbench
@@ -20,16 +19,16 @@ QUEUES = {
 def rejected(db, sql, *args):
     try:
         db.execute(sql, args)
-    except sqlite3.IntegrityError as error:
-        assert error.sqlite_errorname == "SQLITE_CONSTRAINT_TRIGGER", error
+    except ValueError as error:
+        assert "45000" in str(error), error
         return
     raise AssertionError((sql, args))
 
 
 def check_queue(db, table, index, insert):
     poll = f"SELECT * FROM {table} WHERE status='queued' ORDER BY id LIMIT 1"
-    plan = list(db.execute("EXPLAIN QUERY PLAN " + poll))
-    assert any(index in row[3] for row in plan), plan
+    plan = list(db.execute("EXPLAIN " + poll))
+    assert any(index in row for row in plan), plan
     assert db.execute(poll).fetchone() is None
     for status in ("running", "succeeded", "failed"):
         rejected(db, insert, status)
@@ -58,54 +57,45 @@ def check_queue(db, table, index, insert):
 
 def smoke(root):
     data = root / "workspace"
-    file = data / "slidebranch.db"
     with workbench(root, data) as api:
         api.request("/decks/import", {"title": "Migration", "slides": [{"title": "Cover"}]}, status=201)
-    with closing(sqlite3.connect(file)) as db, db:
-        assert db.execute("PRAGMA user_version").fetchone() == (14,)
-        # Recreate v13 by removing exactly the six objects added in v14.
-        db.execute("PRAGMA foreign_keys=ON")
-        for table, (index, insert) in QUEUES.items():
-            db.execute(f"DROP INDEX {index}")
-            db.execute(f"DROP TRIGGER {table}_initial_status")
-            db.execute(f"DROP TRIGGER {table}_transition")
-            db.execute(insert, ("failed",))
-            db.execute(insert, ("running",))
-        db.execute("PRAGMA user_version=13")
+    db = Fixture(data)
+    for table, (_, insert) in QUEUES.items():
+        for status in ("failed","running"):
+            task = db.execute(insert, ("queued",)).lastrowid
+            db.execute(f"UPDATE {table} SET status='running' WHERE id=?", (task,))
+            if status == "failed":
+                db.execute(f"UPDATE {table} SET status='failed' WHERE id=?", (task,))
     with workbench(root, data):
         pass
-    with closing(sqlite3.connect(file)) as db, db:
-        assert db.execute("PRAGMA user_version").fetchone() == (14,)
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("""
-            INSERT INTO assets(id, sha256, storage_key, mime_type, width, height, byte_size)
-            VALUES(1, 'sample', 'sample.png', 'image/png', 1, 1, 1)
-        """)
-        for table, (index, insert) in QUEUES.items():
-            rows = db.execute(f"SELECT status, finished_at IS NOT NULL FROM {table} ORDER BY id").fetchall()
-            assert rows == [("failed", 0), ("failed", 1)], rows  # Only interrupted work changed.
-            check_queue(db, table, index, insert)
-        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    db = Fixture(data)
+    db.execute("""
+        INSERT INTO assets(id, sha256, storage_key, mime_type, width, height, byte_size)
+        VALUES(1, 'sample', 'sample.png', 'image/png', 1, 1, 1)
+    """)
+    for table, (index, insert) in QUEUES.items():
+        rows = db.execute(f"SELECT status, finished_at IS NOT NULL FROM {table} ORDER BY id").fetchall()
+        assert rows == [("failed", 0), ("failed", 1)], rows  # Only interrupted work changed.
+        check_queue(db, table, index, insert)
 
 
 def check_retries(root):
     data = root / "retries"
     with workbench(root, data) as api:
         api.request("/decks/import", {"title": "Retry", "slides": [{"title": "A"}, {"title": "B"}]}, status=201)
-    with closing(sqlite3.connect(data / "slidebranch.db")) as db, db:
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("""
-            INSERT INTO generation_jobs(requirements_id, instruction, project_style_at_submission, provider, model, status)
-            SELECT id, 'original', 'light', 'demo', 'first', 'queued' FROM slide_requirements WHERE slide_id=1
-        """)
-        db.execute("UPDATE generation_jobs SET status='running' WHERE id=1")
-        db.execute("UPDATE generation_jobs SET status='failed' WHERE id=1")
-        db.execute("""
-            INSERT INTO generation_jobs(retry_of_job_id, provider, model, status)
-            VALUES(1, 'demo', 'second', 'queued')
-        """)
-        db.execute("UPDATE generation_jobs SET status='running' WHERE id=2")
-        db.execute("UPDATE generation_jobs SET status='failed' WHERE id=2")
+    db = Fixture(data)
+    db.execute("""
+        INSERT INTO generation_jobs(requirements_id, instruction, project_style_at_submission, provider, model, status)
+        SELECT id, 'original', 'light', 'demo', 'first', 'queued' FROM slide_requirements WHERE slide_id=1
+    """)
+    db.execute("UPDATE generation_jobs SET status='running' WHERE id=1")
+    db.execute("UPDATE generation_jobs SET status='failed' WHERE id=1")
+    db.execute("""
+        INSERT INTO generation_jobs(retry_of_job_id, provider, model, status)
+        VALUES(1, 'demo', 'second', 'queued')
+    """)
+    db.execute("UPDATE generation_jobs SET status='running' WHERE id=2")
+    db.execute("UPDATE generation_jobs SET status='failed' WHERE id=2")
     with workbench(root, data) as api:
         api.request("/slides/2/retry", {"job": 2}, status=404)
         api.request("/jobs/99999", status=404)
@@ -124,15 +114,15 @@ def check_retries(root):
         via_view = next(j for j in api.request("/decks/1")["jobs"] if j["id"] == job)
         via_view.pop("parent_node_id")
         assert result == via_view
-    with closing(sqlite3.connect(data / "slidebranch.db")) as db, db:
-        db.execute("INSERT INTO workbench_identities(id,name,kind) VALUES(1,'fixture@example.test','cloud')")
-        db.execute("UPDATE decks SET owner_id=1 WHERE id=1")
+    db = Fixture(data)
+    db.execute("INSERT INTO workbench_identities(id,name,kind) VALUES(1,'fixture@example.test','cloud')")
+    db.execute("UPDATE decks SET owner_id=1 WHERE id=1")
     with workbench(root, data) as api:
         api.request(f"/jobs/{job}", status=401)
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="queue-smoke-", dir=JAR.parent) as folder:
+    with test_directory(prefix="queue-smoke-", dir=JAR.parent) as folder:
         smoke(Path(folder))
         check_retries(Path(folder))
-    print("Upgrade, recovery, state transitions, FIFO indexes and scoped retry lookup passed.")
+    print("Recovery, state transitions, FIFO indexes and scoped retry lookup passed.")

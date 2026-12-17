@@ -166,3 +166,11 @@ html:not([data-cloud-configured="true"]) #cloud-dialog {
     background: var(--accent-soft);
     cursor: pointer;
 }
+
+#admin-panel { width:min(760px,94vw); max-height:85vh; overflow:auto; padding:24px; }
+.review-bar:not([hidden]) { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; margin:12px 0; }
+.review-bar input[type=number] { width:80px; }
+.review-bar h2, .review-row div, #review-search { flex:1; min-width:140px; overflow-wrap:anywhere; }
+.review-row { padding:10px 0; border-bottom:1px solid #9495aa55; }
+.review-row small { display:block; opacity:.76; margin-top:5px; }
+.review-row img { width:88px; height:60px; object-fit:contain; }

@@ -29,7 +29,7 @@ final class ProjectStatistics {
             , page_costs AS (
                 SELECT slide_id, count(*) AS jobs, count(retry_of_job_id) AS retries,
                        coalesce(sum(estimated_cost_cents),0) AS cents,
-                       count(*) FILTER (WHERE billing_status<>'estimated') AS unpriced
+                       count(IF(billing_status<>'estimated',1,NULL)) AS unpriced
                 FROM project_jobs GROUP BY slide_id
             )
             SELECT p.*, s.title, s.deleted_at,
@@ -41,12 +41,12 @@ final class ProjectStatistics {
             """;
     private static final String TOTALS = """
             count(*) AS jobs,
-            count(*) FILTER (WHERE status='succeeded') AS succeeded,
-            count(*) FILTER (WHERE status='failed') AS failed,
-            count(*) FILTER (WHERE status IN ('queued','running')) AS unfinished,
+            count(IF(status='succeeded',1,NULL)) AS succeeded,
+            count(IF(status='failed',1,NULL)) AS failed,
+            count(IF(status IN ('queued','running'),1,NULL)) AS unfinished,
             coalesce(sum(estimated_cost_cents),0) AS cents,
-            count(*) FILTER (WHERE billing_status='pending') AS pending,
-            count(*) FILTER (WHERE billing_status='unknown') AS unknown
+            count(IF(billing_status='pending',1,NULL)) AS pending,
+            count(IF(billing_status='unknown',1,NULL)) AS unknown
             """;
 
     private final Database db;
@@ -93,7 +93,7 @@ final class ProjectStatistics {
             Object[] filter = {deck, from, range.until().plusDays(1).toString()};
             return new Report((String) project.get("title"), from, until,
                     db.one(JOBS + "SELECT " + TOTALS + " FROM project_jobs", filter),
-                    db.rows(JOBS + "SELECT date(created_at) AS day," + TOTALS
+                    db.rows(JOBS + "SELECT substr(created_at,1,10) AS day," + TOTALS
                             + " FROM project_jobs GROUP BY day ORDER BY day", filter),
                     db.rows(JOBS + "SELECT provider,model," + TOTALS
                             + " FROM project_jobs GROUP BY provider,model ORDER BY jobs DESC,provider,model", filter),

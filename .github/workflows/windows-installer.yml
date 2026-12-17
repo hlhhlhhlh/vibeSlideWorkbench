@@ -23,6 +23,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:MYSQL_BIN = Join-Path $env:MYSQL_PATH 'bin'
+          python local_mysql.py init
+          if ($LASTEXITCODE) { throw 'MySQL init failed' }
+          $credentials = Get-Content data/mysql-local/credentials.json -Raw | ConvertFrom-Json
+          $env:SLIDEBRANCH_MYSQL_URL = 'jdbc:mysql://127.0.0.1:13317/slidebranch'
+          $env:SLIDEBRANCH_MYSQL_PASSWORD = $credentials.app
           $install = Join-Path $env:RUNNER_TEMP 'SlideBranch-install'
           $env:SLIDEBRANCH_DATA = Join-Path $env:RUNNER_TEMP 'SlideBranch-data'
           $env:SLIDEBRANCH_PORT = '18367'
@@ -48,7 +54,8 @@ jobs:
           }
           $uninstall = Start-Process (Join-Path $install 'unins000.exe') -ArgumentList '/VERYSILENT', '/NORESTART' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path "$install/SlideBranch.exe")) { throw 'Uninstall failed.' }
-          if (!(Test-Path "$env:SLIDEBRANCH_DATA/slidebranch.db")) { throw 'User database missing after uninstall.' }
+          python local_mysql.py status
+          if ($LASTEXITCODE) { throw 'Database check failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: SlideBranch-Windows-x64
@@ -75,6 +82,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:MYSQL_BIN = Join-Path $env:MYSQL_PATH 'bin'
+          python local_mysql.py init
+          if ($LASTEXITCODE) { throw 'MySQL init failed' }
+          $credentials = Get-Content data/mysql-local/credentials.json -Raw | ConvertFrom-Json
+          $env:SLIDEBRANCH_MYSQL_URL = 'jdbc:mysql://127.0.0.1:13317/slidebranch'
+          $env:SLIDEBRANCH_MYSQL_PASSWORD = $credentials.app
           $install = Join-Path $env:RUNNER_TEMP 'SlideBranch-electron-install'
           $env:SLIDEBRANCH_DATA = Join-Path $env:RUNNER_TEMP 'SlideBranch-electron-data'
           $env:SLIDEBRANCH_PORT = '18368'

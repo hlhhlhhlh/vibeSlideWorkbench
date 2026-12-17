@@ -1,5 +1,4 @@
 """Exercise workbench login and revocation with a loopback cloud fixture."""
-from contextlib import closing
 from hashlib import sha256
 from http.cookiejar import CookieJar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,8 +8,8 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, build_opener
 import base64
 import json
 import secrets
-import sqlite3
-import tempfile
+from mysql_fixture import Fixture, settings as mysql_settings
+from mysql_fixture import test_directory
 import threading
 import time
 
@@ -78,11 +77,11 @@ def smoke(root, cloud):
         deck = owner.request("/decks", {"title": "协作项目"}, status=201)["id"]
         slide = owner.request(f"/decks/{deck}/slides", {}, status=201)["id"]
         node = owner.request(f"/slides/{slide}/upload", single_pixel_png(), status=201)["id"]
-        with closing(sqlite3.connect(data / "slidebranch.db")) as db, db:
-            db.execute("UPDATE decks SET owner_id=(SELECT id FROM workbench_identities WHERE name=? AND kind='cloud') WHERE id=?",
-                       (owner_email, deck))
-            db.execute("INSERT INTO deck_members(deck_id,user_id,permission) "
-                       "SELECT ?,id,'editor' FROM workbench_identities WHERE name=? AND kind='cloud'", (deck, editor_email))
+        db = Fixture(data)
+        db.execute("UPDATE decks SET owner_id=(SELECT id FROM workbench_identities WHERE name=? AND kind='cloud') WHERE id=?",
+                   (owner_email, deck))
+        db.execute("INSERT INTO deck_members(deck_id,user_id,permission) "
+                   "SELECT ?,id,'editor' FROM workbench_identities WHERE name=? AND kind='cloud'", (deck, editor_email))
         assert editor.request(f"/decks/{deck}")["access"] == "editor"
         editor.request(f"/cloud/nodes/{node}/share", {"name": "测试"}, status=403)
         assert owner.request(f"/decks/{deck}")["access"] == "owner"
@@ -102,7 +101,7 @@ def smoke(root, cloud):
 
 if __name__ == "__main__":
     assert JAR.is_file(), "Build the application with mvn package first."
-    with tempfile.TemporaryDirectory(prefix="cloud-smoke-", dir=JAR.parent) as directory:
+    with test_directory(prefix="cloud-smoke-", dir=JAR.parent) as directory:
         with ThreadingHTTPServer(("127.0.0.1", 0), CloudFixture) as cloud:
             cloud.tickets, cloud.users = {}, {}
             cloud.disabled = cloud.unavailable = None

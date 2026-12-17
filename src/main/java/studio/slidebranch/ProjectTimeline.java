@@ -85,7 +85,7 @@ final class ProjectTimeline {
             cursorId = cursor.id();
         }
         return db.rows("""
-                WITH filters(editor, start_time, end_time, cursor_time, cursor_source, cursor_id) AS (VALUES (?,?,?,?,?,?))
+                WITH filters(editor, start_time, end_time, cursor_time, cursor_source, cursor_id) AS (SELECT ?,?,?,?,?,?)
                 SELECT v.id, 0 AS source, v.created_by AS actor_id, 'VERSION_SAVED' AS action,
                     NULL AS page_number, NULL AS page_title, v.id AS version_id, v.name AS version_name, v.created_at,
                     COALESCE(u.name,'本机使用者') AS actor,

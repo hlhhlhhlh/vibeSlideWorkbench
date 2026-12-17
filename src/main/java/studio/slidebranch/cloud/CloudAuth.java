@@ -11,7 +11,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -87,40 +86,24 @@ final class CloudAuth implements AutoCloseable {
 
     private record Authorization(User user, String redirect, String challenge, long expires) {}
 
-    CloudAuth(Path databasePath, String adminEmail, Set<String> allowedEmails, Path allowedEmailsFile, Mail mail,
+    CloudAuth(String adminEmail, Set<String> allowedEmails, Path allowedEmailsFile, Mail mail,
             boolean lanCallbacks) throws SQLException {
         this.adminEmail = adminEmail;
         this.allowedEmails = Set.copyOf(allowedEmails);
         this.allowedEmailsFile = allowedEmailsFile;
         this.mail = mail;
         this.lanCallbacks = lanCallbacks;
-        database = DriverManager.getConnection("jdbc:sqlite:" + databasePath);
-        try (var statement = database.createStatement()) {
-            statement.execute("PRAGMA foreign_keys=ON");
-            statement.execute("PRAGMA journal_mode=WAL");
-            statement.execute("PRAGMA busy_timeout=5000");
-            statement.execute("""
-                    CREATE TABLE IF NOT EXISTS cloud_users (
-                        id INTEGER PRIMARY KEY,
-                        email TEXT NOT NULL UNIQUE
-                    )
-                    """);
-            statement.execute("""
-                    CREATE TABLE IF NOT EXISTS cloud_sessions (
-                        token_hash TEXT PRIMARY KEY,
-                        user_id INTEGER NOT NULL REFERENCES cloud_users(id),
-                        expires_at INTEGER NOT NULL
-                    )
-                    """);
-            statement.execute("CREATE INDEX IF NOT EXISTS cloud_sessions_expiration ON cloud_sessions(expires_at)");
-        } catch (SQLException failure) {
-            database.close();
-            throw failure;
-        }
+        database = studio.slidebranch.shared.MySql.open();
         deliveries = Executors.newFixedThreadPool(2);
     }
 
     void handle(HttpExchange exchange, String method, String path) throws Exception {
+        if (method.equals("POST") && path.equals("/api/admin")) {
+            var reviewer = requireUser(exchange);
+            if (!reviewer.admin()) throw new Problem(403, "仅管理员可以访问。");
+            CloudMain.json(exchange, 200, Admin.handle(reviewer.id(), CloudMain.body(exchange)));
+            return;
+        }
         if (method.equals("GET") && path.equals("/authorize")) {
             String id = begin(CloudMain.parameters(exchange.getRequestURI().getRawQuery()));
             show(exchange, 200, id, null, "");
@@ -143,7 +126,14 @@ final class CloudAuth implements AutoCloseable {
             var form = form(exchange);
             String id = form.get("flow");
             String email = normalizeEmail(form.get("email"));
-            String location = verify(id, email, form.get("code"));
+            String location;
+            try {
+                location = verify(id, email, form.get("code"));
+            } catch (Problem failure) {
+                if (failure.status() != 403) throw failure;
+                showPage(exchange, 403, failure.getMessage(), "");
+                return;
+            }
             if (location == null) {
                 show(exchange, 400, id, email, "验证码无效、已过期或尝试次数已用完。请检查后重试。");
                 return;
@@ -251,24 +241,30 @@ final class CloudAuth implements AutoCloseable {
         if (authorizations.size() >= MAX_AUTHORIZATIONS) {
             throw new Problem(429, "当前登录请求过多。请稍后重试。");
         }
+        flows.remove(id);
         User user = findOrCreateUser(email);
         String generated = token();
         authorizations.put(digest(generated), new Authorization(user, flow.redirect, flow.challenge,
                 time + AUTHORIZATION_SECONDS));
-        flows.remove(id);
         return flow.redirect + "?code=" + generated + "&state=" + flow.state;
     }
 
     private User findOrCreateUser(String email) throws SQLException {
-        try (var insert = database.prepareStatement("INSERT INTO cloud_users(email) VALUES(?) ON CONFLICT DO NOTHING")) {
+        try (var insert = database.prepareStatement("INSERT INTO cloud_users(email,state) VALUES(?,?) ON DUPLICATE KEY UPDATE state=IF(?=1,'approved',state)")) {
             insert.setString(1, email);
+            insert.setString(2, adminEmail.equals(email) ? "approved" : "pending");
+            insert.setBoolean(3, adminEmail.equals(email));
             insert.executeUpdate();
         }
-        try (var lookup = database.prepareStatement("SELECT id FROM cloud_users WHERE email=?")) {
+        try (var lookup = database.prepareStatement("SELECT id,state FROM cloud_users WHERE email=?")) {
             lookup.setString(1, email);
             try (var row = lookup.executeQuery()) {
                 if (!row.next()) {
                     throw new SQLException("Cloud account record was not created");
+                }
+                if (!"approved".equals(row.getString("state"))) {
+                    throw new Problem(403, "pending".equals(row.getString("state"))
+                            ? "注册已提交，等待管理员审核。通过后请重新登录。" : "注册未通过，请联系管理员。");
                 }
                 return new User(row.getLong(1), email, adminEmail.equals(email));
             }
@@ -313,7 +309,7 @@ final class CloudAuth implements AutoCloseable {
         }
         try (var query = database.prepareStatement("""
                 SELECT u.id,u.email FROM cloud_sessions s JOIN cloud_users u ON s.user_id=u.id
-                WHERE s.token_hash=? AND s.expires_at>?
+                WHERE u.state='approved' AND s.token_hash=? AND s.expires_at>?
                 """)) {
             query.setString(1, digest(token));
             query.setLong(2, now());
@@ -349,8 +345,9 @@ final class CloudAuth implements AutoCloseable {
     }
 
     private boolean isAllowed(String email) {
+        if (adminEmail.equals(email)) return true;
         if (allowedEmailsFile == null) {
-            return adminEmail.equals(email) || allowedEmails.contains(email);
+            return allowedEmails.contains(email);
         }
         try {
             for (String line : Files.readAllLines(allowedEmailsFile, StandardCharsets.UTF_8)) {

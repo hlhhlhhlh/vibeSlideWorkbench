@@ -102,7 +102,7 @@ public final class Main {
             lockFile.close();
             throw new IllegalStateException("此数据目录已有运行中的应用。");
         }
-        var db = new Database(dir.resolve("slidebranch.db"));
+        var db = new Database();
         var studio = new Studio(db, dir);
         var requests = Executors.newVirtualThreadPerTaskExecutor();
         var main = new Main(studio, requests);
@@ -265,6 +265,7 @@ public final class Main {
             throw new Problem(404, "本机尚未配置云端服务。");
         }
         switch (method + " " + path) {
+            case "POST /api/cloud/admin" -> json(exchange, 200, cloud.admin(exchange, body(exchange)));
             case "POST /api/cloud/login" -> json(exchange, 200, Map.of("url", cloud.beginLogin(exchange)));
             case "POST /api/cloud/logout" -> {
                 json(exchange, 200, Map.of("ok", true, "cloud_revoked", cloud.logout(exchange)));
@@ -294,7 +295,7 @@ public final class Main {
                 if (query.length() > 100) {
                     throw new Problem(400, "搜索内容须在 100 个字符以内。");
                 }
-                json(exchange, 200, cloud.gallery(exchange, query, queryValue(parameters, "before", "")));
+                json(exchange, 200, cloud.gallery(exchange, query, queryValue(parameters, "before", ""), queryValue(parameters, "page", "1")));
             }
             case "POST /api/cloud/gallery/upload" -> {
                 cloud.ensureSignedIn(exchange);
@@ -313,14 +314,14 @@ public final class Main {
             long id = Long.parseLong(galleryItem.group(1));
             String action = galleryItem.group(2);
             if (method.equals("GET") && ("/image".equals(action) || "/thumbnail".equals(action))) {
-                var image = cloud.galleryImage(id, action);
+                var image = cloud.galleryImage(exchange, id, action);
                 bytes(exchange, 200, image.contentType(), image.body());
                 return;
             }
             if (method.equals("POST") && "/import".equals(action)) {
                 workspaceClient(exchange);
                 var item = cloud.galleryItem(id);
-                var image = cloud.galleryImage(id, "/image");
+                var image = cloud.galleryImage(exchange, id, "/image");
                 created(exchange, studio.uploadLibrary(image.body(), field(item, "name", 100), tags(item)));
                 return;
             }

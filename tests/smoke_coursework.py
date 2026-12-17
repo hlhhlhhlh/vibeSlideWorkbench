@@ -1,15 +1,15 @@
 """Run after mvn package: python tests/smoke_coursework.py."""
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from zipfile import ZipFile
 import io
 import json
 import os
 import re
-import sqlite3
+from mysql_fixture import Fixture, settings as mysql_settings
 import struct
 import subprocess
-import tempfile
+from mysql_fixture import test_directory
 import time
 import urllib.error
 import urllib.request
@@ -28,6 +28,7 @@ def workbench(root, data, **settings):
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("SLIDEBRANCH_", "RIGHTAPI_", "IMAGE_"))}
     env.update(SLIDEBRANCH_DATA=str(data), SLIDEBRANCH_PORT="0")
+    env.update(mysql_settings(data))
     env.update(settings)
     log = root / "server.log"
     with log.open("wb") as output:
@@ -178,16 +179,15 @@ def smoke(root):
             xml = archive.read("word/document.xml").decode()
             assert all(text in xml for text in [source["title"], "local-preview", day, "按模型"])
         check_asset_cleanup(api, data, node)
+        api.request(f"/slides/{slide}", method="DELETE")
+        assert any(item["id"] == slide and item["kind"] == "slide" for item in api.request("/trash")["items"])
+        api.request("/trash/restore", {"id":slide, "kind":"slide"})
+        assert api.request(f"/decks/{deck}")["slides"][-1]["id"] == slide
 
     # Simulate a project owned by a cloud account to verify anonymous access is denied.
-    with closing(sqlite3.connect(data / "slidebranch.db")) as connection, connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (14,)
-        assert connection.execute("""
-            SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'
-        """).fetchone() == (15,)
-        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
-        connection.execute("INSERT INTO workbench_identities(id,name,kind) VALUES(1,'fixture@example.test','cloud')")
-        connection.execute("UPDATE decks SET owner_id=1 WHERE id=?", (copy,))
+    db = Fixture(data)
+    db.execute("INSERT INTO workbench_identities(id,name,kind) VALUES(1,'fixture@example.test','cloud')")
+    db.execute("UPDATE decks SET owner_id=1 WHERE id=?", (copy,))
     with workbench(root, data) as api:
         for endpoint in ("workbook", "statistics", "statistics-docx"):
             api.request(f"/decks/{copy}/{endpoint}", status=401)
@@ -195,6 +195,6 @@ def smoke(root):
 
 if __name__ == "__main__":
     assert JAR.is_file(), "Build the application with mvn package first."
-    with tempfile.TemporaryDirectory(prefix="coursework-smoke-", dir=JAR.parent) as directory:
+    with test_directory(prefix="coursework-smoke-", dir=JAR.parent) as directory:
         smoke(Path(directory))
     print("Excel round trip, transaction rollback, report, project permissions and asset cleanup passed.")
