@@ -181,7 +181,7 @@ def smoke(root):
 
     # Simulate a project owned by a cloud account to verify anonymous access is denied.
     with closing(sqlite3.connect(data / "slidebranch.db")) as connection, connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (13,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (14,)
         assert connection.execute("""
             SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'
         """).fetchone() == (15,)

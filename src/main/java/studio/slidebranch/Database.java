@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class Database implements AutoCloseable {
-    private static final int SCHEMA_VERSION = 13;
+    private static final int SCHEMA_VERSION = 14;
     private final Connection connection;
 
     Database(Path file) throws SQLException, IOException {
@@ -92,6 +92,9 @@ final class Database implements AutoCloseable {
             migrate(statement, "/normalize_projects.sql");
             migrate(statement, "/normalize_page_inputs.sql");
             migrate(statement, "/normalize_library_tags.sql");
+        }
+        if (version < 14) {
+            migrate(statement, "/task_queues.sql");
         }
     }
 

@@ -1,6 +1,6 @@
 # 数据库设计
 
-## 本地工作台 v13
+## 本地工作台 v14
 
 本地 SQLite 数据库有 15 张业务表。云端数据库单独部署。接口使用视图返回原有的页面、候选图和任务字段。
 
@@ -25,6 +25,33 @@
 标签拆为单值行。页面要求按页面和版本号保存，当前页面、上传和生成任务通过键引用这份历史。应用读取接口时再把要求组装为 JSON。素材拖入的节点通过素材取得文件，重试通过任务链取得原输入。统计视图根据任务状态和保存的单价计算估算金额与计费状态。
 
 操作日志中的页面位置与标题是事件发生时的值。版本删除前，触发器把受影响日志切换为归档版本名称，有需要时保存原项目引用。邀请、页面要求、标签、历史作者和费用在 v12 升级中一并迁移，迁移提交前执行外键检查。
+
+### 任务状态与重试查询
+
+从 v13 升级时，`task_queues.sql` 为生图和导出各增加两个触发器和一个部分索引。任务以 `queued` 插入，只能从排队进入 `running`，再转为 `succeeded` 或 `failed`。中断的运行中任务在启动时记为失败。失败后重试生图会新增记录，终态不会改回排队。后台按 ID 领取最早的排队任务，离开排队状态的记录随即移出索引。
+
+列表和统计使用 `generation_job_details` 从首次任务展开全部重试。查询单条任务时，`Studio.JOB_BY_ID` 只沿 `retry_of_job_id` 向前查找，原始任务提供输入，本次尝试提供模型、状态和单价。重试只能指向更小的任务 ID，避免递归成环。
+
+### 共享编辑与项目统计
+
+保存要求时按 `requirements_revision` 条件更新，改名、换图和版本恢复按 `edit_revision` 校验。版本冲突返回 409，事务回滚。浏览器保留冲突的文字草稿，用户确认后才丢弃草稿并载入新版。页序调整和删除操作未引入版本条件。
+
+项目统计按页面汇总已知估算费用，用 `RANK()` 处理并列，按费用降序、页面 ID 升序计算逐行累计。总额为零时占比为空。`GET /api/decks/{id}/statistics-jobs` 按 `slide`、`from`、`until` 查询当前项目的任务明细，每次最多返回 30 条，下一页传 `before=上次的nextBefore`。
+
+### 本地验证与执行计划
+
+在仓库根目录运行以下命令（JDK 21、Maven、Python 3，Windows PowerShell）。临时库由测试自动创建，测试结束后清理。
+
+```powershell
+mvn package
+python tests/smoke_queue.py
+python tests/smoke_concurrency.py
+python tests/smoke_statistics.py
+javac --release 21 -encoding UTF-8 -cp target/slidebranch.jar -d target/benchmarks tests/JobQueryProbe.java
+java -cp "target/slidebranch.jar;target/benchmarks" studio.slidebranch.JobQueryProbe
+```
+
+性能测试分别生成 100、1 000 和 10 000 条历史任务。每 10 条中有 8 条首次任务，另 2 条依次重试第 8 条。程序核对两种查询的结果并输出执行计划，比较单条重试查询、空队列和历史记录后仅有一个排队任务的情况。队列基线用 `NOT INDEXED` 禁用索引。每条 SQL 预热 20 次，交替顺序测 5 轮，每轮 51 对，报告 255 次的中位数。计时覆盖 JDBC 准备、执行和读取结果，不含 HTTP、生成图片和写文件。
 
 ## v5 存储设计归档
 

@@ -15,12 +15,29 @@ import static studio.slidebranch.Database.number;
 
 final class ProjectStatistics {
     static final String WORD_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    private static final int JOB_PAGE_SIZE = 30;
     private static final String JOBS = """
             WITH project_jobs AS (
-                SELECT j.created_at,j.provider,j.model,j.status,j.estimated_cost_cents,j.billing_status
+                SELECT j.id,j.slide_id,j.retry_of_job_id,j.created_at,j.provider,j.model,j.status,
+                       j.estimated_cost_cents,j.billing_status
                 FROM generation_job_details j JOIN slides s ON s.id=j.slide_id
                 WHERE s.deck_id=? AND j.created_at>=? AND j.created_at<?
             )
+            """;
+    // Rank ties equally, but keep a deterministic order for the running total.
+    private static final String COSTS = JOBS + """
+            , page_costs AS (
+                SELECT slide_id, count(*) AS jobs, count(retry_of_job_id) AS retries,
+                       coalesce(sum(estimated_cost_cents),0) AS cents,
+                       count(*) FILTER (WHERE billing_status<>'estimated') AS unpriced
+                FROM project_jobs GROUP BY slide_id
+            )
+            SELECT p.*, s.title, s.deleted_at,
+                   rank() OVER (ORDER BY cents DESC) AS cost_rank,
+                   round(100.0 * cents / nullif(sum(cents) OVER (),0),2) AS share_pct,
+                   sum(cents) OVER (ORDER BY cents DESC,slide_id ROWS UNBOUNDED PRECEDING) AS cumulative_cents
+            FROM page_costs p JOIN slides s ON s.id=p.slide_id
+            ORDER BY cents DESC,slide_id
             """;
     private static final String TOTALS = """
             count(*) AS jobs,
@@ -64,7 +81,8 @@ final class ProjectStatistics {
     }
 
     record Report(String title, String from, String until, Map<String, Object> totals,
-                  List<Map<String, Object>> days, List<Map<String, Object>> models, List<Map<String, Object>> pages) {}
+                  List<Map<String, Object>> days, List<Map<String, Object>> models, List<Map<String, Object>> pages,
+                  List<Map<String, Object>> costs) {}
 
     Report load(Collaboration.Client user, long deck, Range range) throws Exception {
         return db.transaction(() -> {
@@ -84,8 +102,39 @@ final class ProjectStatistics {
                                    count(selected_node_id) AS adopted
                             FROM slide_details WHERE deck_id=? AND deleted_at IS NULL
                             GROUP BY page_type ORDER BY page_type
-                            """, deck));
+                            """, deck), db.rows(COSTS, filter));
         });
+    }
+
+    record JobPage(List<Map<String, Object>> jobs, Long nextBefore) {}
+
+    JobPage jobs(Collaboration.Client user, long deck, Range range, String slide, String before) throws Exception {
+        long page = positiveId(slide);
+        Long cursor = before.isEmpty() ? null : positiveId(before);
+        return db.transaction(() -> {
+            collaboration.projectAccess(user, deck);
+            db.one("""
+                    SELECT s.id FROM slides s JOIN decks d ON d.id=s.deck_id
+                    WHERE s.id=? AND d.id=? AND d.deleted_at IS NULL
+                    """, page, deck);
+            var rows = db.rows(JOBS + """
+                    SELECT * FROM project_jobs WHERE slide_id=? AND (? IS NULL OR id<?)
+                    ORDER BY id DESC LIMIT ?
+                    """, deck, range.from().toString(), range.until().plusDays(1).toString(),
+                    page, cursor, cursor, JOB_PAGE_SIZE + 1);
+            if (rows.size() <= JOB_PAGE_SIZE) return new JobPage(rows, null);
+            var items = rows.subList(0, JOB_PAGE_SIZE);
+            return new JobPage(items, number(items.getLast(), "id"));
+        });
+    }
+
+    private static long positiveId(String value) {
+        try {
+            if (value.matches("[1-9][0-9]*")) return Long.parseLong(value);
+        } catch (NumberFormatException overflow) {
+            // Reject out-of-range values like any other malformed cursor.
+        }
+        throw new Problem(400, "页面编号或分页位置无效。");
     }
 
     static byte[] word(Report report) throws IOException {
@@ -96,6 +145,16 @@ final class ProjectStatistics {
             paragraph(document, "任务涵盖已删除页面及重试记录。已知费用为估算，按美元计。", null);
             paragraph(document, "任务汇总", "Heading1");
             table(document, jobHeaders(), List.of(jobColumns(report.totals())));
+            paragraph(document, "页面费用排行", "Heading1");
+            paragraph(document, "按已知估算费用降序累计。待确认和未知费用不计入金额。总额为零时不计算占比。", null);
+            table(document, List.of("排名", "页面", "任务", "重试", "估算 USD", "占比", "累计 USD"),
+                    report.costs().stream().map(row -> List.of(row.get("cost_rank").toString(),
+                            "#" + row.get("slide_id") + " " + row.get("title")
+                                    + (row.get("deleted_at") == null ? "" : "（已删除）"),
+                            row.get("jobs").toString(), row.get("retries").toString(),
+                            BigDecimal.valueOf(number(row, "cents"), 2).toPlainString(),
+                            row.get("share_pct") == null ? "—" : row.get("share_pct") + "%",
+                            BigDecimal.valueOf(number(row, "cumulative_cents"), 2).toPlainString())).toList());
             paragraph(document, "按模型", "Heading1");
             table(document, labeled("服务商 / 模型", jobHeaders()), report.models().stream()
                     .map(row -> labeled(row.get("provider") + " / " + row.get("model"), jobColumns(row))).toList());

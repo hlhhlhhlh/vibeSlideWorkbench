@@ -1685,6 +1685,28 @@ dialog .field textarea {
 .statistics-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .statistics-table :is(th, td) { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); }
 .statistics-table th { background: var(--surface-2); white-space: nowrap; }
+.statistics-table small { display: block; white-space: nowrap; }
+.statistics-table button.statistics-page {
+    max-width: min(235px, 46vw);
+    min-height: 28px;
+    padding: 2px 5px;
+    color: var(--accent);
+}
+.statistics-page .label { overflow: hidden; text-overflow: ellipsis; }
+.statistics-page::after { content: "▸"; }
+.statistics-page[aria-expanded="true"] { background: var(--accent-soft); }
+.statistics-page[aria-expanded="true"]::after { content: "▾"; }
+#statistics-jobs {
+    padding: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--accent-line);
+    border-radius: 10px;
+    scroll-margin: 80px 0 12px;
+}
+.statistics-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.statistics-detail-heading strong { overflow-wrap: anywhere; }
+#statistics-jobs td { white-space: nowrap; }
+#statistics-more { margin-top: 8px; }
 .statistics-bar { display: flex; align-items: center; gap: 8px; }
 .statistics-bar meter { width: clamp(40px, 10vw, 120px); }
 .statistics-bar meter::-webkit-meter-optimum-value { background: var(--accent); }

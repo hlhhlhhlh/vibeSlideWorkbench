@@ -193,20 +193,27 @@ final class Studio {
 
     Map<String, Object> activeSlide(long id) throws SQLException {
         return db.one("""
-                SELECT s.* FROM slides s JOIN decks d ON d.id=s.deck_id
+                SELECT s.*, d.owner_id FROM slides s JOIN decks d ON d.id=s.deck_id
                 WHERE s.id=? AND s.deleted_at IS NULL AND d.deleted_at IS NULL
                 """, id);
     }
 
     void select(long slide, Long node) throws Exception {
+        select(slide, node, null);
+    }
+
+    void select(long slide, Long node, Long expected) throws Exception {
         db.transaction(() -> {
-            activeSlide(slide);
+            long revision = expected != null ? expected : number(activeSlide(slide), "edit_revision");
             if (node != null) {
                 db.one("""
                         SELECT id FROM image_node_details WHERE id=? AND slide_id=? AND deleted_at IS NULL AND cleared_at IS NULL
                         """, node, slide);
             }
-            db.execute("UPDATE slides SET selected_node_id=? WHERE id=?", node, slide);
+            if (db.execute("UPDATE slides SET selected_node_id=? WHERE id=? AND edit_revision=? AND deleted_at IS NULL",
+                    node, slide, revision) != 1) {
+                throw new Problem(409, "页面已更新，请核对当前采用图后重试。");
+            }
             return null;
         });
     }
@@ -222,7 +229,7 @@ final class Studio {
         return current;
     }
 
-    long saveRequirements(long slide, Long expected, String type, String text, String content, String style) throws Exception {
+    long saveRequirements(long slide, long expected, String type, String text, String content, String style) throws Exception {
         if (!List.of("封面", "内容", "章节", "总结").contains(type)) {
             throw new Problem(400, "页面类型无效。");
         }
@@ -232,9 +239,13 @@ final class Studio {
                     && content.equals(current.get("content")) && style.equals(current.get("local_style"))) {
                 return number(current, "requirements_revision");
             }
-            long revision = number(current, "requirements_revision") + 1;
+            long revision = expected + 1;
+            // The deferred FK is checked after both the pointer and new requirements row are written.
+            if (db.execute("UPDATE slides SET requirements_revision=? WHERE id=? AND requirements_revision=? AND deleted_at IS NULL",
+                    revision, slide, expected) != 1) {
+                throw new Problem(409, "页面要求已更新，请刷新后再试。");
+            }
             insertRequirements(slide, revision, type, text, content, style);
-            db.execute("UPDATE slides SET requirements_revision=? WHERE id=?", revision, slide);
             return revision;
         });
     }
@@ -448,8 +459,13 @@ final class Studio {
     long retry(long slide, Long jobId) throws Exception {
         return db.transaction(() -> {
             activeSlide(slide);
-            var job = db.one("SELECT * FROM generation_job_details WHERE id=? AND slide_id=? AND status='failed'",
-                    jobId, slide);
+            if (jobId == null) {
+                throw new Problem(400, "请选择要重试的任务。");
+            }
+            var job = job(jobId);
+            if (number(job, "slide_id") != slide || !"failed".equals(job.get("status"))) {
+                throw new Problem(404, "找不到本页的失败任务。");
+            }
             if (job.get("source_node_id") != null) {
                 visibleNodeAsset(((Number) job.get("source_node_id")).longValue());
             }
@@ -482,8 +498,31 @@ final class Studio {
         };
     }
 
+    // The list view expands all retry trees. Point reads follow one chain by primary key.
+    // The original job supplies the input; the requested attempt supplies its own execution data.
+    static final String JOB_BY_ID = """
+            WITH RECURSIVE chain(id, previous) AS (
+                SELECT id, retry_of_job_id FROM generation_jobs WHERE id=?1
+                UNION ALL
+                SELECT p.id, p.retry_of_job_id FROM chain c JOIN generation_jobs p ON p.id=c.previous
+            )
+            SELECT j.id,r.slide_id,root.source_node_id,j.retry_of_job_id,root.instruction,j.provider,j.model,j.image_size,
+                j.provider_task_id,j.unit_price_cents,'USD' AS currency,
+                CASE WHEN j.unit_price_cents=0 OR j.status='succeeded' THEN j.unit_price_cents END AS estimated_cost_cents,
+                CASE WHEN j.unit_price_cents IS NULL THEN 'unknown'
+                     WHEN j.unit_price_cents=0 OR j.status='succeeded' THEN 'estimated' ELSE 'pending' END AS billing_status,
+                j.status,j.error_message,j.created_at,j.started_at,j.finished_at,r.revision AS board_id,
+                json_object('revision',r.revision,'page_type',r.page_type,'required_text',r.required_text,
+                    'content',r.content,'local_style',r.local_style,'style',root.project_style_at_submission)
+                    AS requirements_snapshot_json
+            FROM generation_jobs j
+            JOIN generation_jobs root ON root.id=(SELECT id FROM chain WHERE previous IS NULL)
+            JOIN slide_requirements r ON r.id=root.requirements_id
+            WHERE j.id=?1
+            """;
+
     Map<String, Object> job(long id) throws SQLException {
-        return db.one("SELECT * FROM generation_job_details WHERE id=?", id);
+        return db.one(JOB_BY_ID, id);
     }
 
     Map<String, Object> costs(long deck) throws SQLException {
