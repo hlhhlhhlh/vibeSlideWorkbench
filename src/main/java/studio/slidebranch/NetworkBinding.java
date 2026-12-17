@@ -21,7 +21,10 @@ record NetworkBinding(Inet4Address address, int subnetMask) {
     }
 
     static NetworkBinding fromEnvironment() throws IOException {
-        String input = Environment.get("SLIDEBRANCH_BIND", LOOPBACK).strip();
+        return fromAddress(Environment.get("SLIDEBRANCH_BIND", LOOPBACK).strip());
+    }
+
+    static NetworkBinding fromAddress(String input) throws IOException {
         if (!input.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
             throw new IllegalArgumentException("请输入本机无线网卡或以太网的 IPv4 地址。");
         }

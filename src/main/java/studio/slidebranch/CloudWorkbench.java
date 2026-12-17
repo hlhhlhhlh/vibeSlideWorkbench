@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -96,8 +97,53 @@ final class CloudWorkbench {
         }
     }
 
+    boolean hotspot() {
+        return configured() && "127.0.0.1".equals(endpoint.origin().getHost())
+                && "1".equals(System.getenv("SLIDEBRANCH_HOTSPOT"))
+                && System.getenv("SLIDEBRANCH_HOTSPOT_ADDRESS") != null;
+    }
+
+    // Relay only the browser portion of the login flow. Never forward cookies or bearer tokens.
+    boolean relayLogin(HttpExchange exchange) throws IOException {
+        if (!hotspot()) return false;
+        String path = exchange.getRequestURI().getRawPath();
+        String method = exchange.getRequestMethod();
+        String query = exchange.getRequestURI().getRawQuery();
+        byte[] body = null;
+        String type = "application/x-www-form-urlencoded";
+        switch (method + " " + path) {
+            case "GET /authorize" -> {
+                if (query == null || query.length() > 2048) throw new Problem(400, "登录参数无效。");
+                path += "?" + query;
+            }
+            case "GET /authorize/form.js", "GET /cloud-auth.css" -> {}
+            case "POST /authorize/code", "POST /authorize/verify" -> {
+                var headers = exchange.getRequestHeaders();
+                if (!("http://" + headers.getFirst("Host")).equals(headers.getFirst("Origin"))) {
+                    throw new Problem(403, "请从邀请链接打开登录页面。");
+                }
+                String formType = headers.getFirst("Content-Type");
+                if (formType == null || !type.equalsIgnoreCase(formType.split(";", 2)[0].strip())) {
+                    throw new Problem(415, "请使用登录表单。");
+                }
+                body = exchange.getRequestBody().readNBytes(4097);
+                if (body.length > 4096) throw new Problem(413, "登录表单过大。");
+            }
+            default -> { return false; }
+        }
+        var response = request(method, path, null, type, body, 65536);
+        var headers = exchange.getResponseHeaders();
+        headers.set("Content-Type", response.contentType());
+        headers.set("Referrer-Policy", "same-origin");
+        headers.set("Content-Security-Policy", "default-src 'self'; form-action 'self'; "
+                + "object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+        exchange.sendResponseHeaders(response.status(), response.body().length);
+        exchange.getResponseBody().write(response.body());
+        return true;
+    }
+
     boolean supportsLanLogin() {
-        return endpoint.availableOnNetwork();
+        return hotspot() || endpoint.availableOnNetwork();
     }
 
     Map<String, Object> status(HttpExchange exchange) {
@@ -131,7 +177,8 @@ final class CloudWorkbench {
         var login = new PendingLogin(randomToken(), randomToken(), redirectUri, now.plusSeconds(LOGIN_SECONDS));
         logins.put(browserKey, login);
         setCookie(exchange, "login", browserKey, "/api/cloud", "Lax", LOGIN_SECONDS);
-        return endpoint.origin().resolve("/authorize?redirect_uri=" + encode(redirectUri) + "&state=" + login.state()
+        URI loginOrigin = hotspot() && !localConnection(exchange) ? URI.create(redirectUri) : endpoint.origin();
+        return loginOrigin.resolve("/authorize?redirect_uri=" + encode(redirectUri) + "&state=" + login.state()
                 + "&code_challenge=" + challenge(login.verifier()) + "&code_challenge_method=S256").toString();
     }
 

@@ -5,8 +5,6 @@ import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -18,7 +16,6 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -42,12 +39,10 @@ final class CloudAuth implements AutoCloseable {
     private static final Pattern URL_TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final Pattern OAUTH_STATE = Pattern.compile("[A-Za-z0-9_-]{22,128}");
     private static final Pattern VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
-    private static final String SEND_NOTICE = "如果这个邮箱可以登录，验证码会发送到你的邮箱。可以检查垃圾邮件夹。";
+    private static final String SEND_NOTICE = "请查收验证码，首次注册需管理员审核。未收到时请检查垃圾邮件夹，或在一分钟后重试。";
 
     private final Connection database;
     private final String adminEmail;
-    private final Set<String> allowedEmails;
-    private final Path allowedEmailsFile;
     private final Mail mail;
     private final boolean lanCallbacks;
     private final ExecutorService deliveries;
@@ -86,11 +81,8 @@ final class CloudAuth implements AutoCloseable {
 
     private record Authorization(User user, String redirect, String challenge, long expires) {}
 
-    CloudAuth(String adminEmail, Set<String> allowedEmails, Path allowedEmailsFile, Mail mail,
-            boolean lanCallbacks) throws SQLException {
+    CloudAuth(String adminEmail, Mail mail, boolean lanCallbacks) throws SQLException {
         this.adminEmail = adminEmail;
-        this.allowedEmails = Set.copyOf(allowedEmails);
-        this.allowedEmailsFile = allowedEmailsFile;
         this.mail = mail;
         this.lanCallbacks = lanCallbacks;
         database = studio.slidebranch.shared.MySql.open();
@@ -179,7 +171,7 @@ final class CloudAuth implements AutoCloseable {
     private synchronized void requestCode(String id, String email) {
         long time = now();
         Flow flow = flow(id, time);
-        if (!isAllowed(email) || flow.attempts >= 5) {
+        if (flow.attempts >= 5) {
             return;
         }
         if (!underLimit(totalSends, time, SEND_WINDOW_SECONDS, 60)) {
@@ -206,7 +198,7 @@ final class CloudAuth implements AutoCloseable {
             mail.send(email, code);
             System.out.println("验证码邮件已交给 SMTP 服务。");
         } catch (IOException failure) {
-            System.err.println("验证码邮件发送失败（" + failure.getClass().getSimpleName() + "）。");
+            System.err.println("验证码邮件发送失败，" + CloudMail.diagnostic(failure));
             synchronized (this) {
                 Flow active = flows.get(id);
                 if (active != null && active.codeHash == hash) {
@@ -219,7 +211,7 @@ final class CloudAuth implements AutoCloseable {
     private synchronized String verify(String id, String email, String code) throws SQLException {
         long time = now();
         Flow flow = flow(id, time);
-        if (email == null || !email.equals(flow.email) || !isAllowed(email) || flow.codeHash == null || time >= flow.codeExpires
+        if (email == null || !email.equals(flow.email) || flow.codeHash == null || time >= flow.codeExpires
                 || flow.attempts >= 5 || code == null || !code.matches("[0-9]{6}")) {
             return null;
         }
@@ -285,7 +277,7 @@ final class CloudAuth implements AutoCloseable {
         String key = digest(code);
         long time = now();
         Authorization authorization = authorizations.get(key);
-        if (authorization == null || authorization.expires <= time || !isAllowed(authorization.user.email())
+        if (authorization == null || authorization.expires <= time
                 || !authorization.redirect.equals(redirect)
                 || !MessageDigest.isEqual(authorization.challenge.getBytes(StandardCharsets.US_ASCII),
                         digest(verifier).getBytes(StandardCharsets.US_ASCII))) {
@@ -332,9 +324,6 @@ final class CloudAuth implements AutoCloseable {
                     return null;
                 }
                 String email = row.getString("email");
-                if (!isAllowed(email)) {
-                    return null;
-                }
                 return new User(row.getLong("id"), email, adminEmail.equals(email));
             }
         }
@@ -356,24 +345,6 @@ final class CloudAuth implements AutoCloseable {
                 delete.executeUpdate();
             }
         }
-    }
-
-    private boolean isAllowed(String email) {
-        if (adminEmail.equals(email)) return true;
-        if (allowedEmailsFile == null) {
-            return allowedEmails.contains(email);
-        }
-        try {
-            for (String line : Files.readAllLines(allowedEmailsFile, StandardCharsets.UTF_8)) {
-                String entry = line.strip();
-                if (!entry.startsWith("#") && email.equals(normalizeEmail(entry))) {
-                    return true;
-                }
-            }
-        } catch (IOException unavailable) {
-            return false;
-        }
-        return false;
     }
 
     private static String bearer(HttpExchange exchange) {
@@ -430,6 +401,10 @@ final class CloudAuth implements AutoCloseable {
         }
         if (host.equals("127.0.0.1")) {
             return true;
+        }
+        if ("1".equals(System.getenv("SLIDEBRANCH_HOTSPOT"))) {
+            return host.equals(System.getenv("SLIDEBRANCH_HOTSPOT_ADDRESS"))
+                    && address.getPort() == Integer.parseInt(System.getenv("SLIDEBRANCH_PORT"));
         }
         if (!lanCallbacks) {
             return false;

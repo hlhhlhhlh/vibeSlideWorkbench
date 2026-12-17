@@ -91,6 +91,9 @@ async function showMembers(deck) {
         await openCloudAccount();
         return;
     }
+    const previous = Number(memberDialog.dataset.deck) === deck ? {
+        url: $("invite-url").value, id: $("invite-url").dataset.linkId
+    } : null;
     memberDialog.dataset.deck = String(deck);
     $("members-form").hidden = state.data?.deck.owner_id == null;
     $("members-list").replaceChildren(element("p", "正在加载成员…", "muted"));
@@ -98,7 +101,7 @@ async function showMembers(deck) {
     if (!memberDialog.open) {
         memberDialog.showModal();
     }
-    await Promise.all([readMembers(deck), readInvitation(deck)]);
+    await Promise.all([readMembers(deck), readInvitation(deck, previous)]);
 }
 
 $("members-button").onclick = () => {
@@ -124,20 +127,20 @@ function renderInvitation(info) {
     $("invite-url").value = info.url ?? "";
     $("invite-url").dataset.linkId = info.link_id ?? "";
     $("invite-generate").disabled = !cloudStatus.lan_login_available;
-    let label = "生成邀请链接";
-    let notice = "同一局域网的队友可用邮箱验证码登录并加入项目。";
+    let label = "生成并复制邀请链接";
+    let notice = "请先连接同一个可信手机热点。生成后，把链接发给队友即可。";
     if (!cloudStatus.lan_login_available) {
-        notice = "生成邀请链接需要配置队友可以访问的云服务。";
+        notice = "请让主机连接手机热点后重启工作台，并在启动时填写管理员邮箱。";
     }
-    if (info.active) {
-        label = "生成新邀请链接";
-        notice = "当前链接有效至 " + new Date(info.expires_at * 1000).toLocaleString("zh-CN");
+    if (info.active && cloudStatus.lan_login_available) {
+        label = "生成并复制新链接";
+        notice = "当前链接有效至 " + new Date(info.expires_at * 1000).toLocaleString("zh-CN") + "。生成新链接会使旧链接失效。";
     }
     $("invite-generate").textContent = label;
     $("invite-status").textContent = notice;
 }
 
-async function readInvitation(deck) {
+async function readInvitation(deck, previous = null) {
     const update = ++invitationUpdate;
     const info = await api("/decks/" + deck + "/invitation");
     if (update === invitationUpdate && Number(memberDialog.dataset.deck) === deck) {
@@ -145,6 +148,7 @@ async function readInvitation(deck) {
         if (info.active && field.dataset.linkId === info.link_id) {
             info.url = field.value;
         }
+        if (info.active && previous?.id === info.link_id) info.url = previous.url;
         renderInvitation(info);
     }
 }
@@ -161,7 +165,7 @@ $("invite-form").onsubmit = async (event) => {
         if (update === invitationUpdate && Number(memberDialog.dataset.deck) === deck) {
             renderInvitation({ ...info, active: true });
             $("members-form").hidden = false;
-            $("invite-url").select();
+            void copyInvitation();
             void refresh(true).catch(showError);
         }
     } catch (error) {
@@ -174,7 +178,9 @@ $("invite-form").onsubmit = async (event) => {
     }
 };
 
-$("invite-copy").onclick = async () => {
+$("invite-copy").onclick = copyInvitation;
+
+async function copyInvitation() {
     const field = $("invite-url");
     field.select();
     try {
@@ -183,11 +189,11 @@ $("invite-copy").onclick = async () => {
         } else if (!document.execCommand("copy")) {
             throw new Error();
         }
-        toast("邀请链接已复制。");
+        toast("邀请链接已复制，粘贴发给队友即可。");
     } catch {
-        $("invite-status").textContent = "已选中邀请链接，可按 Ctrl+C 复制。";
+        $("invite-status").textContent = "请点「复制链接」，或按 Ctrl+C 复制已选中的链接。";
     }
-};
+}
 
 $("invite-revoke").onclick = async () => {
     const deck = Number(memberDialog.dataset.deck);

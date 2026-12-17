@@ -17,7 +17,7 @@ with test_directory("review-", JAR.parent) as folder:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
     env=dict(os.environ, **settings(folder))
-    env.update(SLIDEBRANCH_CLOUD_ADMIN_EMAIL="admin@example.org", SLIDEBRANCH_CLOUD_ALLOWED_EMAILS="user@example.org",
+    env.update(SLIDEBRANCH_CLOUD_ADMIN_EMAIL="admin@example.org",
                SLIDEBRANCH_SMTP_USERNAME="admin@example.org", SLIDEBRANCH_SMTP_PASSWORD="test",
                SLIDEBRANCH_CLOUD_DATA=str(folder), SLIDEBRANCH_CLOUD_PORT=str(port))
     db=Fixture(folder)

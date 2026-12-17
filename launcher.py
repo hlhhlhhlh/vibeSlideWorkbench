@@ -1,5 +1,6 @@
 """Configuration and process supervision for the Windows workbench."""
 import getpass
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -13,8 +14,9 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "slidebranch.json"
-CLOUD_KEYS = {"SLIDEBRANCH_CLOUD_ADMIN_EMAIL", "SLIDEBRANCH_CLOUD_ALLOWED_EMAILS",
-              "SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE", "SLIDEBRANCH_CLOUD_PUBLIC_URL",
+# Old configurations may still contain these keys. Never pass them to either service.
+RETIRED = {"SLIDEBRANCH_CLOUD_ALLOWED_EMAILS", "SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE"}
+CLOUD_KEYS = {"SLIDEBRANCH_CLOUD_ADMIN_EMAIL", "SLIDEBRANCH_CLOUD_PUBLIC_URL",
               "SLIDEBRANCH_SMTP_USERNAME", "SLIDEBRANCH_SMTP_PASSWORD",
               "SLIDEBRANCH_SMTP_HOST", "SLIDEBRANCH_SMTP_PORT"}
 DB_KEYS = {"SLIDEBRANCH_MYSQL_URL", "SLIDEBRANCH_MYSQL_USER", "SLIDEBRANCH_MYSQL_PASSWORD"}
@@ -30,7 +32,7 @@ def configuration(path=CONFIG):
             values = json.loads(path.read_text(encoding="utf-8-sig"))
         except ValueError as error:
             raise SystemExit(f"{path.name} 格式有误，请检查 JSON 和路径分隔符。") from error
-        if not isinstance(values, dict) or set(values) - KEYS:
+        if not isinstance(values, dict) or set(values) - KEYS - RETIRED:
             raise SystemExit(f"{path.name} 包含未知选项，请对照 slidebranch.example.json。")
         for key, value in values.items():
             if type(value) not in (str, int):
@@ -38,6 +40,8 @@ def configuration(path=CONFIG):
             if str(value).strip():
                 env[key] = str(value)
     env.update(os.environ)
+    for key in RETIRED:
+        env.pop(key, None)
     for key in ("MYSQL_PORT", "SLIDEBRANCH_PORT", "SLIDEBRANCH_CLOUD_PORT", "SLIDEBRANCH_SMTP_PORT"):
         if key in env and not (env[key].isascii() and env[key].isdigit() and 1 <= int(env[key]) <= 65535):
             raise SystemExit(f"{key} 端口无效。")
@@ -142,8 +146,43 @@ def wait_ready(process, url, role):
     raise SystemExit(f"{role} 启动超时，请检查数据库和服务端口。")
 
 
+def hotspot_address():
+    """Select an active Wi-Fi address without guessing from a VPN or virtual switch."""
+    script = """
+    $ErrorActionPreference = 'Stop'
+    foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($nic.OperationalStatus -ne 'Up' -or $nic.NetworkInterfaceType -ne 'Wireless80211') { continue }
+        if ($nic.Description -match 'Wi-Fi Direct|Virtual|Hosted Network') { continue }
+        foreach ($item in $nic.GetIPProperties().UnicastAddresses) {
+            if ($item.Address.AddressFamily -eq 'InterNetwork') { $item.Address.IPAddressToString }
+        }
+    }
+    """
+    try:
+        lines = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                               check=True, capture_output=True, timeout=8).stdout.decode("ascii").splitlines()
+        networks = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+        addresses = {line for line in lines if any(ipaddress.IPv4Address(line) in n for n in networks)}
+        if len(addresses) == 1:
+            return addresses.pop()
+    except (ValueError, OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def launch(env, browser):
+    requested = env.pop("SLIDEBRANCH_HOTSPOT", None) == "1"
     cloud = prepare_cloud(env)
+    if requested and not env.get("SLIDEBRANCH_CLOUD_URL") and not env.get("SLIDEBRANCH_CLOUD_ORIGIN"):
+        raise SystemExit("热点协作需要邮箱登录，请重新启动并填写管理员邮箱。")
+    if cloud and not env.get("SLIDEBRANCH_CLOUD_PUBLIC_URL") and not env.get("SLIDEBRANCH_BIND"):
+        address = hotspot_address()
+        if address:
+            env.update(SLIDEBRANCH_HOTSPOT="1", SLIDEBRANCH_HOTSPOT_ADDRESS=address)
+            env.setdefault("SLIDEBRANCH_PORT", "8080")
+            print("已识别 Wi-Fi。请在可信热点下生成邀请链接，协作页面使用 HTTP。")
+        elif requested:
+            raise SystemExit("未能识别唯一的 Wi-Fi，请连接手机热点，断开其他无线连接后重试。")
     app_port = int(env.get("SLIDEBRANCH_PORT", "8080"))
     cloud_port = int(env.get("SLIDEBRANCH_CLOUD_PORT", "8090"))
     roles = ([("cloud", cloud_port, "/api/health")] if cloud else []) + [("app", app_port, "/api/services")]

@@ -166,9 +166,13 @@ public final class Main {
             return shareAddress;
         }
         try {
+            if (cloud.hotspot()) {
+                var wifi = NetworkBinding.fromAddress(System.getenv("SLIDEBRANCH_HOTSPOT_ADDRESS"));
+                return startSharingListener(wifi, Integer.parseInt(System.getenv("SLIDEBRANCH_PORT")));
+            }
             return startSharingListener(NetworkBinding.automaticLan(), 0);
-        } catch (IOException failure) {
-            throw new Problem(409, "无法开启局域网共享。请确认主机已连接 Wi-Fi 或以太网。");
+        } catch (IOException | IllegalArgumentException failure) {
+            throw new Problem(409, "无法开启共享，请连接手机热点并重启工作台后重试。");
         }
     }
 
@@ -199,6 +203,7 @@ public final class Main {
             if (!binding.permits(exchange)) {
                 throw new Problem(403, "请使用工作台显示的访问地址。局域网模式仅接受同一子网的连接。");
             }
+            if (binding.isLan() && cloud.relayLogin(exchange)) return;
             if (!method.equals("GET") && !"1".equals(exchange.getRequestHeaders().getFirst("X-SlideBranch"))) {
                 throw new Problem(403, "请求缺少应用标识。");
             }

@@ -43,7 +43,7 @@ init 只接受尚未创建的 data/mysql-local 目录。脚本在 127.0.0.1 的 
 
 ### 云端联调
 
-在另一个终端设置 SLIDEBRANCH_CLOUD_ADMIN_EMAIL、SLIDEBRANCH_SMTP_USERNAME 和 SLIDEBRANCH_SMTP_PASSWORD。用 SLIDEBRANCH_CLOUD_ALLOWED_EMAILS 指定可申请的邮箱，多个邮箱用英文逗号分隔。发信服务器配置见 [云端部署](cloud-deployment.md)。运行 python local_mysql.py cloud。启动工作台前设置以下变量，再在工作台点击邮箱登录。
+在另一个终端设置 SLIDEBRANCH_CLOUD_ADMIN_EMAIL、SLIDEBRANCH_SMTP_USERNAME 和 SLIDEBRANCH_SMTP_PASSWORD。发信服务器配置见 [云端部署](cloud-deployment.md)。运行 python local_mysql.py cloud。启动工作台前设置以下变量，再在工作台点击邮箱登录。
 
 ```powershell
 $env:SLIDEBRANCH_CLOUD_URL = 'http://127.0.0.1:8090'
@@ -93,7 +93,7 @@ python migrate_mysql.py target/import.sql --workspace data
 
 ## 3. 注册、审核与日志
 
-1. 白名单内的新成员首次通过邮箱验证码验证，CloudAuth 创建 pending 账号并提示等待审核。未通过的账号拿不到授权码。配置管理员首次验证直接启用。
+1. 新成员首次通过邮箱验证码验证，CloudAuth 创建 pending 账号并提示等待审核。未通过的账号拿不到授权码。配置管理员首次验证直接启用。
 2. 管理员打开账号面板中的「审核与日志」，在注册审核页按邮箱查找申请。通过后，申请人重新登录即可进入工作台。驳回后该邮箱继续被阻止。
 3. 成员提交公共图片时，CloudGallery 校验格式、尺寸和配额，保存原图和缩略图。待审图片在公共查询、详情和直接图片请求中均不可见，管理员可打开原图核对。
 4. 工作台将审核请求转发到云端的 POST /api/admin。云端先校验会话和管理员身份，再调用 review_submission。过程以对象类别、对象编号及待审状态为更新条件。只有更新一行才能记录审核事件并提交。重复请求回滚，返回 409。

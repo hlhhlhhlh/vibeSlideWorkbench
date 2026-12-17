@@ -31,7 +31,7 @@
 
 4. 公网访问时，将 HTTPS 反向代理指向 `127.0.0.1:8090`，并对 `/authorize` 及其子路径按来源 IP 限流。自定义监听端口时，同时更新反向代理和发布脚本的健康检查端口。
 
-在 `cloud.env` 中将 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE` 指向 [邮箱白名单](../packaging/cloud/allowed-emails.txt.example) 的实际路径。每行填写一个可登录邮箱，包含管理员邮箱，`#` 开头的行作为注释。白名单保存后即生效。
+任何有效邮箱均可通过验证码提交申请。新成员须经管理员审核通过后才能登录，项目访问另需成员权限。
 
 使用公网 IPv4 的 HTTP 测试部署时，服务器和 Electron 的 [地址配置](../packaging/cloud/slidebranch-cloud.env.example) 都填写 `SLIDEBRANCH_CLOUD_ORIGIN=http://你的IPv4` 和 `SLIDEBRANCH_CLOUD_ALLOW_HTTP=true`。服务器保留 `cloud.env` 的 SMTP 设置。若同时设置旧的 `SLIDEBRANCH_CLOUD_PUBLIC_URL`（服务器）或 `SLIDEBRANCH_CLOUD_URL`（客户端），旧键优先。将 [路由配置](../packaging/cloud/slidebranch-routes.nginx.conf) 安装为 `/etc/nginx/snippets/slidebranch-routes.conf`，将 [HTTP 站点配置](../packaging/cloud/slidebranch-ipv4.nginx.conf) 中的 `SLIDEBRANCH_PUBLIC_IPV4` 换成实际地址。把 [主页](../packaging/cloud/homepage/index.html) 及 `site.css` 放入 `/srv/slidebranch/site`，Electron 便携包放入 `/srv/slidebranch/downloads`。
 

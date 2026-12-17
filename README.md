@@ -27,7 +27,6 @@ SlideBranch 用整页图片制作演示稿。每页可以保存多个生成、�
 | MYSQL_BIN、JAVA_HOME | MySQL 的 bin 目录、JDK 根目录 |
 | MYSQL_PORT、SLIDEBRANCH_PORT、SLIDEBRANCH_CLOUD_PORT | 本机独立数据库、工作台和账号服务端口 |
 | SLIDEBRANCH_CLOUD_ADMIN_EMAIL | 本机账号服务的管理员邮箱 |
-| SLIDEBRANCH_CLOUD_ALLOWED_EMAILS | 允许申请注册的邮箱，英文逗号分隔 |
 | SLIDEBRANCH_SMTP_HOST、SLIDEBRANCH_SMTP_PORT、SLIDEBRANCH_SMTP_USERNAME | 发信服务器、隐式 TLS 端口及发信邮箱 |
 | SLIDEBRANCH_MYSQL_URL、SLIDEBRANCH_MYSQL_USER、SLIDEBRANCH_MYSQL_PASSWORD | 已初始化的外部数据库连接，如 jdbc:mysql://127.0.0.1:3306/slidebranch |
 
@@ -83,11 +82,15 @@ Excel 模板由工作台按原 JSON 文稿格式的字段生成。含页面的�
 
 ### 多台电脑分工编辑
 
-1. 在主机配置队友也能访问的云服务。打开演示稿，点「邀请协作」，用邮箱验证码登录，再选择权限并生成链接。首次生成链接时，工作台把本地项目绑定给当前云端账号，并开启局域网共享。
-2. 将链接发给同一局域网的队友。队友打开链接，使用白名单内的邮箱完成验证，首次注册需管理员通过，再次登录后点「返回工作台」加入。项目所有者可用邮箱调整已登录过该工作台的协作者权限。
+**手机热点协作**　主机和队友先连接同一个能上网的可信手机热点。主机双击 start-slidebranch.cmd，输入管理员邮箱和发件邮箱的 SMTP 专用密码。程序自动识别 Wi-Fi，打开项目后点「邀请协作」，选权限并点「生成并复制邀请链接」，将链接粘贴给队友。首次生成时才开启工作台共享。旧的 start-multiuser-lan.cmd 也可以使用。
+
+本机账号服务模式下，组员使用工作台同一端口的登录表单，账号服务和 MySQL 仍只监听本机。仅在受信任的热点使用，HTTP 协作流量未加密。主机换网络或 IP 改变后请关闭服务并重新启动、生成新链接。若无法打开链接，请检查热点是否隔离设备，以及防火墙是否允许来自热点子网的工作台端口。无需开放 8090 或 13317。
+
+1. 在主机启动热点模式或配置队友也能访问的云服务。打开演示稿，点「邀请协作」，用邮箱验证码登录，再选择权限并生成链接。首次生成链接时，工作台把本地项目绑定给当前云端账号，并开启局域网共享。
+2. 将链接发给同一局域网的队友。队友打开链接，使用自己的邮箱完成验证，首次注册需管理员通过，再次登录后点「返回工作台」加入。项目所有者可用邮箱调整已登录过该工作台的协作者权限。
 3. 邀请链接有效期为 24 小时。生成新链接会替换旧链接，也可主动撤销。移除成员或把编辑者降为查看者时，当前链接一并失效。
 
-邀请使用同一局域网的工作台 HTTP 地址，邮箱验证码在云端页面输入。主机需保持工作台运行。若防火墙拦截，可在可信专用网络允许 Java 的入站访问。也可用 `SLIDEBRANCH_BIND` 手动指定共享使用的私有 IPv4 地址，主机仍通过启动时显示的回环地址操作本地项目。
+邀请使用同一局域网的工作台 HTTP 地址，邮箱验证码在登录页面输入。主机需保持工作台运行。若防火墙拦截，可在可信专用网络允许 Java 的入站访问。主机仍通过启动时显示的回环地址操作本地项目。
 
 ### 云端账号与共享图库
 
@@ -105,7 +108,7 @@ export SLIDEBRANCH_SMTP_PASSWORD
 java -jar slidebranch-cloud.jar
 ```
 
-`SLIDEBRANCH_CLOUD_DATA` 需由运行服务的账号创建并持有写权限。QQ 邮箱默认使用 `smtp.qq.com:465` 并开启 TLS。使用其他支持隐式 TLS 的邮箱时，设置 `SLIDEBRANCH_SMTP_HOST` 和 `SLIDEBRANCH_SMTP_PORT`。在邮箱设置中启用 SMTP 并生成授权码。通过 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE` 指定白名单文件，使用 UTF-8 编码，每行一个邮箱，包含管理员邮箱。保存后立即作用于云端请求。工作台最多缓存 30 秒的会话校验，收到云端拒绝后清除本地会话。云端暂不可用时，项目主机可继续访问尚未绑定账号的本地项目。没有配置文件时，服务使用管理员邮箱和 `SLIDEBRANCH_CLOUD_ALLOWED_EMAILS`。
+`SLIDEBRANCH_CLOUD_DATA` 需由运行服务的账号创建并持有写权限。QQ 邮箱默认使用 `smtp.qq.com:465` 并开启 TLS。使用其他支持隐式 TLS 的邮箱时，设置 `SLIDEBRANCH_SMTP_HOST` 和 `SLIDEBRANCH_SMTP_PORT`。在邮箱设置中启用 SMTP 并生成授权码。所有有效邮箱均可申请注册，新成员须通过管理员审核。工作台最多缓存 30 秒的会话校验，收到云端拒绝后清除本地会话。云端暂不可用时，项目主机可继续访问尚未绑定账号的本地项目。
 
 云端可由 systemd 管理并随服务器开机启动。服务器准备和手动发布步骤见 [云端部署](docs/cloud-deployment.md)。
 

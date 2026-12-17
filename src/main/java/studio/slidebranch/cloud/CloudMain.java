@@ -16,9 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import studio.slidebranch.shared.CloudEndpoint;
@@ -43,14 +41,6 @@ public final class CloudMain {
         Path data = Files.createDirectories(Path.of(Environment.get("SLIDEBRANCH_CLOUD_DATA", "cloud-data"))
                 .toAbsolutePath());
         String admin = configuredEmail("SLIDEBRANCH_CLOUD_ADMIN_EMAIL");
-        String allowedEmailsPath = Environment.get("SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE", "");
-        Path allowedEmailsFile = null;
-        if (!allowedEmailsPath.isEmpty()) {
-            allowedEmailsFile = Path.of(allowedEmailsPath);
-            if (!Files.isRegularFile(allowedEmailsFile) || !Files.isReadable(allowedEmailsFile)) {
-                throw new IllegalArgumentException("SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE 必须指向可读取的邮箱白名单文件。");
-            }
-        }
         var mail = new CloudMail(Environment.get("SLIDEBRANCH_SMTP_HOST", "smtp.qq.com"),
                 Integer.parseInt(Environment.get("SLIDEBRANCH_SMTP_PORT", "465")),
                 configuredEmail("SLIDEBRANCH_SMTP_USERNAME"), Environment.get("SLIDEBRANCH_SMTP_PASSWORD", ""));
@@ -62,8 +52,7 @@ public final class CloudMain {
             if (lock == null) {
                 throw new IllegalStateException("此云端数据目录已有运行中的服务。");
             }
-            try (var auth = new CloudAuth(admin, additionalEmails(), allowedEmailsFile,
-                    mail, endpoint.availableOnNetwork());
+            try (var auth = new CloudAuth(admin, mail, endpoint.availableOnNetwork() || "1".equals(System.getenv("SLIDEBRANCH_HOTSPOT")));
                     var requests = Executors.newVirtualThreadPerTaskExecutor()) {
                 var gallery = new CloudGallery(data, auth);
                 var server = HttpServer.create(new InetSocketAddress(LOOPBACK, port), 32);
@@ -99,22 +88,6 @@ public final class CloudMain {
             throw new IllegalArgumentException(name + " 必须配置为有效的邮箱地址。");
         }
         return value;
-    }
-
-    private static Set<String> additionalEmails() {
-        Set<String> emails = new HashSet<>();
-        String value = Environment.get("SLIDEBRANCH_CLOUD_ALLOWED_EMAILS", "");
-        if (value.isBlank()) {
-            return emails;
-        }
-        for (String item : value.split(",", -1)) {
-            String email = CloudAuth.normalizeEmail(item);
-            if (email == null) {
-                throw new IllegalArgumentException("SLIDEBRANCH_CLOUD_ALLOWED_EMAILS 必须包含有效的邮箱地址。");
-            }
-            emails.add(email);
-        }
-        return emails;
     }
 
     private static void handle(HttpExchange exchange, URI origin, CloudAuth auth, CloudGallery gallery) throws IOException {
