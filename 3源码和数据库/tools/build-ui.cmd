@@ -1,6 +1,6 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 set "MVN=mvn.cmd"
 if exist "..\..\.tools\apache-maven-3.10.3\bin\mvn.cmd" set "MVN=%CD%\..\..\.tools\apache-maven-3.10.3\bin\mvn.cmd"
 echo [1/4] Checking the interface scripts...

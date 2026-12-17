@@ -8,7 +8,7 @@ import shutil
 import secrets
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from local_mysql import ACCOUNT, PORT, ROOT, mysql, check
 from migrate_mysql import literal
 
@@ -21,7 +21,7 @@ def settings(data):
         name = "sb_test_" + secrets.token_hex(10)
         check(mysql(creds["root"], f"CREATE DATABASE {name}"))
         atexit.register(mysql, creds["root"], f"DROP DATABASE {name}")
-        with (ROOT / "src/main/resources" / "mysql.sql").open("rb") as f:
+        with (ROOT / "database" / "mysql.sql").open("rb") as f:
             ddl = f.read()
         import subprocess
         from local_mysql import BIN

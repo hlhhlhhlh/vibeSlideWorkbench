@@ -34,7 +34,7 @@ INSERT INTO export_items VALUES(2,1,1);
     check(subprocess.run([str(BIN / "mysql.exe"), "--no-defaults", "--host=127.0.0.1",
                           f"--port={PORT}", "-uroot", db.name], input=seed.encode(),
                          env=dict(os.environ, MYSQL_PWD=db.password), capture_output=True))
-    query = (ROOT / "docs/core-model.sql").read_text(encoding="utf8")
+    query = (ROOT / "database/core-model.sql").read_text(encoding="utf8")
     result = check(mysql(db.password, f"USE {db.name};\n" + query))
     counts = dict(line.split() for line in result.splitlines() if line.strip())
     expected = {f"E{i}": str(n) for i,n in enumerate([4,1,1,1,2,2],1)}

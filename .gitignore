@@ -1,8 +1,8 @@
 # Build output (Maven, jpackage images, ZIP, Inno Setup installer)
-/target/
-/.local-build/
-/slidebranch-cloud.env
-/slidebranch.json
+/3源码和数据库/target/
+/3源码和数据库/.local-build/
+/3源码和数据库/slidebranch-cloud.env
+/3源码和数据库/slidebranch.json
 *.class
 *.jar
 !.mvn/wrapper/maven-wrapper.jar
@@ -12,8 +12,8 @@
 *.zip
 
 # Local runtime data: MySQL instance, settings (may hold API keys), generated images, exports
-/data/
-/cloud-data/
+/3源码和数据库/data/
+/3源码和数据库/cloud-data/
 *.db
 *.db-shm
 *.db-wal
@@ -21,7 +21,7 @@
 settings.properties
 
 # Local tools
-/.tools/
+/3源码和数据库/.tools/
 
 # Secrets
 .env
@@ -30,7 +30,7 @@ settings.properties
 __pycache__/
 
 # IDE
-/.idea/
+/3源码和数据库/.idea/
 *.iml
 .vscode/
 *.swp
@@ -45,4 +45,10 @@ desktop.ini
 hs_err_pid*.log
 
 # Old local backups
-/.frontend-backup/
+/3源码和数据库/.frontend-backup/
+
+# Personal submission documents stay local.
+/1*.pdf
+/2*.pdf
+/4*.docx
+/4*.xlsx

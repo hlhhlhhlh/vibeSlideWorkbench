@@ -9,7 +9,7 @@ import sys
 import time
 from launcher import configuration, mysql_bin, java_command, child_env, launch
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / "data/mysql-local"
 ENV = configuration()
 BIN = mysql_bin(ENV) if not ENV.get("SLIDEBRANCH_MYSQL_URL") else None
@@ -74,7 +74,7 @@ def main():
     if args.command == "init":
         HOME.mkdir(parents=True, exist_ok=False)
         migration = HOME / "import.sql"
-        cmd = [sys.executable, "migrate_mysql.py", str(migration)]
+        cmd = [sys.executable, "-X", "utf8", str(ROOT / "tools/migrate_mysql.py"), str(migration)]
         if Path("data/slidebranch.db").exists():
             cmd.extend(["--workspace", "data"])
         if Path("cloud-data/accounts.db").exists():

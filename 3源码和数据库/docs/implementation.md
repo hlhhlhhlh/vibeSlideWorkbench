@@ -2,7 +2,7 @@
 
 ## 设计与实现的对应关系
 
-[核心概念模型](database-design.md)描述 6 类实体、9 类联系。[物理模型](physical-model.md)列出15 张基本表和 27 条外键。旧版 19 表数据库须先迁移。两端同库时，在 MySQL 客户端选择启动器 status 显示的业务库后执行 `source docs/core-model.sql`，返回 E1 至 E6、R1 至 R9 的实例数。仅在工作台和配套云端使用同一库时执行，分库部署不要跨服务授权。
+[核心概念模型](database-design.md)描述 6 类实体、9 类联系。[物理模型](physical-model.md)列出15 张基本表和 27 条外键。旧版 19 表数据库须先迁移。两端同库时，在 MySQL 客户端选择启动器 status 显示的业务库后执行 `source database/core-model.sql`，返回 E1 至 E6、R1 至 R9 的实例数。仅在工作台和配套云端使用同一库时执行，分库部署不要跨服务授权。
 
 重复接受同一邀请沿用已有权限。查看邀请不能降低编辑权限，编辑邀请可将查看者升级。所有者主动降级成员时会撤销原邀请，避免被旧链接重新提升。复测命令如下。
 
@@ -27,42 +27,42 @@ GET /api/services 返回工作台、数据库和账号服务三项状态。工�
 从项目根目录执行。当前电脑已完成初始化，直接运行以下命令即可。app 会尝试启动本项目的 MySQL 实例。工作台默认监听 8080，端口被占用时先设置环境变量 SLIDEBRANCH_PORT。
 
 ```powershell
-python local_mysql.py app
+python tools/local_mysql.py app
 ```
 
 仅在新电脑首次部署时执行以下步骤。准备 JDK 21 或更高版本，将 MYSQL_BIN 指向包含 mysqld.exe 的目录。运行前先关闭旧版工作台及旧云服务。
 
 ```powershell
-$env:MYSQL_BIN = 'D:\Junior_1\DBMS\MySQL\bin'
+$env:MYSQL_BIN = 'C:\Program Files\MySQL\MySQL Server 8.4\bin'
 mvn package
-python local_mysql.py init
-python local_mysql.py status
+python tools/local_mysql.py init
+python tools/local_mysql.py status
 ```
 
-init 只接受尚未创建的 data/mysql-local 目录。脚本在 127.0.0.1 的 13317 端口创建独立实例，生成两个随机密码。应用使用 slidebranch 账号，拥有业务库读写和例程执行权限。credentials.json 存有明文凭据，限制该目录访问，禁止提交或随报告打包。停止工作台和云服务后，可用 python local_mysql.py stop 关闭该实例。不要手动启动已停止的实例目录中的第二个数据库进程。
+init 只接受尚未创建的 data/mysql-local 目录。脚本在 127.0.0.1 的 13317 端口创建独立实例，生成两个随机密码。应用使用 slidebranch 账号，拥有业务库读写和例程执行权限。credentials.json 存有明文凭据，限制该目录访问，禁止提交或随报告打包。停止工作台和云服务后，可用 python tools/local_mysql.py stop 关闭该实例。不要手动启动已停止的实例目录中的第二个数据库进程。
 
 ### 云端联调
 
-在另一个终端设置 SLIDEBRANCH_CLOUD_ADMIN_EMAIL、SLIDEBRANCH_SMTP_USERNAME 和 SLIDEBRANCH_SMTP_PASSWORD。发信服务器配置见 [云端部署](cloud-deployment.md)。运行 python local_mysql.py cloud。启动工作台前设置以下变量，再在工作台点击邮箱登录。
+在另一个终端设置 SLIDEBRANCH_CLOUD_ADMIN_EMAIL、SLIDEBRANCH_SMTP_USERNAME 和 SLIDEBRANCH_SMTP_PASSWORD。发信服务器配置见 [云端部署](cloud-deployment.md)。运行 python tools/local_mysql.py cloud。启动工作台前设置以下变量，再在工作台点击邮箱登录。
 
 ```powershell
 $env:SLIDEBRANCH_CLOUD_URL = 'http://127.0.0.1:8090'
-python local_mysql.py app
+python tools/local_mysql.py app
 ```
 
-独立部署时，两端可分别用 SLIDEBRANCH_MYSQL_URL、SLIDEBRANCH_MYSQL_USER、SLIDEBRANCH_MYSQL_PASSWORD 配置 JDBC 连接，直接运行对应 JAR。URL 示例为 jdbc:mysql://127.0.0.1:3306/slidebranch。使用已建好的空库，每个库仅执行一次 src/main/resources/mysql.sql。不要在同一项目库上启动不同数据目录的工作台。
+独立部署时，两端可分别用 SLIDEBRANCH_MYSQL_URL、SLIDEBRANCH_MYSQL_USER、SLIDEBRANCH_MYSQL_PASSWORD 配置 JDBC 连接，直接运行对应 JAR。URL 示例为 jdbc:mysql://127.0.0.1:3306/slidebranch。使用已建好的空库，每个库仅执行一次 database/mysql.sql。不要在同一项目库上启动不同数据目录的工作台。
 
 ## 2. 数据迁移与回退
 
 ### 从本机旧版 MySQL 升级
 
-仅用于由 local_mysql.py 管理、工作台和配套云端共用的旧 19 表库。先停止两个 Java 服务和其他写入，备份文件目录与数据库。首次安装直接使用 init，已切换的电脑无需再升级。
+仅用于由 tools/local_mysql.py 管理、工作台和配套云端共用的旧 19 表库。先停止两个 Java 服务和其他写入，备份文件目录与数据库。首次安装直接使用 init，已切换的电脑无需再升级。
 
 ```powershell
 mvn package
-python local_mysql.py start
-python upgrade_3nf.py
-python local_mysql.py status
+python tools/local_mysql.py start
+python tools/upgrade_3nf.py
+python tools/local_mysql.py status
 ```
 
 脚本锁住两个数据目录，从 slidebranch 一致性快照生成新库 slidebranch3nf。它不会覆盖已存在的目标库。逐字段比对转换后的记录，核对视图行数并确认源数据未变后，授予应用账号目标库读写和例程执行权限，最后创建 data/mysql-local/use-3nf。启动器根据此标记选择新库。外部 JDBC 配置优先，脚本不会切换外部数据库。
@@ -73,12 +73,12 @@ python local_mysql.py status
 
 ### SQLite 历史数据与离线导入
 
-migrate_mysql.py 用只读连接读取 SQLite v13 或 v14，先检查外键、当前需求指针和重试顺序。导入时先创建表，按映射写入历史记录，再创建外键、视图、触发器。这样不会把已完成任务当成新任务拦截。新建外键时 InnoDB 检查已有引用。DDL 分阶段提交，失败后应检查错误并换新空库重试。
+tools/migrate_mysql.py 用只读连接读取 SQLite v13 或 v14，先检查外键、当前需求指针和重试顺序。导入时先创建表，按映射写入历史记录，再创建外键、视图、触发器。这样不会把已完成任务当成新任务拦截。新建外键时 InnoDB 检查已有引用。DDL 分阶段提交，失败后应检查错误并换新空库重试。
 
 手动迁移可用下列命令生成一次性 SQL，在新的空库中通过 mysql 客户端执行 source target/import.sql。增加 --cloud cloud-data 可同时导入 accounts.db 和 gallery/gallery.db，省略该参数时创建空的云端表。导入文件包含业务数据，应妥善保管并在核验后移除。
 
 ```powershell
-python migrate_mysql.py target/import.sql --workspace data
+python tools/migrate_mysql.py target/import.sql --workspace data
 ```
 
 迁移不复制图片和导出文件，保留 assets、exports 和 gallery/images 相对路径。切换前备份数据库与文件目录。旧 SQLite 文件保持原状。回退时关闭新服务，恢复同一时间点的旧文件目录与旧版程序。切换后产生的 MySQL 变更不会自动回写 SQLite。

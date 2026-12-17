@@ -66,4 +66,4 @@
 
 前八个视图用 WITH CASCADED CHECK OPTION 限制通过视图写入的行。视图只区分业务范围，服务端仍须检查登录身份和访问权限。审核对象 target_id 由事件类型解释，保留删除前的对象编号，没有指向多个表的外键。
 
-[统一建表脚本](../src/main/resources/mysql.sql) · [候选键与范式分析](database-design.md) · [迁移与测试](implementation.md)
+[统一建表脚本](../database/mysql.sql) · [候选键与范式分析](database-design.md) · [迁移与测试](implementation.md)

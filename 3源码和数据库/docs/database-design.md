@@ -6,7 +6,7 @@
 
 ![核心 E-R 图](core-er.svg)
 
-[可编辑图源](core-er.drawio) · [同库只读核验 SQL](core-model.sql) · [全部表与外键](physical-model.md)
+[可编辑图源](core-er.drawio) · [同库只读核验 SQL](../database/core-model.sql) · [全部表与外键](physical-model.md)
 
 以两人协作制作一份演示稿为例。甲拥有项目，乙以编辑身份参与。乙把本地素材拖到第 2 页，页面多出一张候选图。选用它后，保存版本会记下当时的文稿和文件引用，导出则冻结图片顺序。以后修改第 2 页，已保存的版本和导出清单不会随之改写。
 

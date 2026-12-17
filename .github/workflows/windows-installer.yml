@@ -10,6 +10,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: 3源码和数据库
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -24,7 +27,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $env:MYSQL_BIN = Join-Path $env:MYSQL_PATH 'bin'
-          python local_mysql.py init
+          python tools/local_mysql.py init
           if ($LASTEXITCODE) { throw 'MySQL init failed' }
           $credentials = Get-Content data/mysql-local/credentials.json -Raw | ConvertFrom-Json
           $env:SLIDEBRANCH_MYSQL_URL = 'jdbc:mysql://127.0.0.1:13317/slidebranch'
@@ -54,15 +57,18 @@ jobs:
           }
           $uninstall = Start-Process (Join-Path $install 'unins000.exe') -ArgumentList '/VERYSILENT', '/NORESTART' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path "$install/SlideBranch.exe")) { throw 'Uninstall failed.' }
-          python local_mysql.py status
+          python tools/local_mysql.py status
           if ($LASTEXITCODE) { throw 'Database check failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: SlideBranch-Windows-x64
-          path: target/windows-installer/SlideBranch-Setup-x64.exe
+          path: 3源码和数据库/target/windows-installer/SlideBranch-Setup-x64.exe
           if-no-files-found: error
   electron:
     runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: 3源码和数据库
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +89,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $env:MYSQL_BIN = Join-Path $env:MYSQL_PATH 'bin'
-          python local_mysql.py init
+          python tools/local_mysql.py init
           if ($LASTEXITCODE) { throw 'MySQL init failed' }
           $credentials = Get-Content data/mysql-local/credentials.json -Raw | ConvertFrom-Json
           $env:SLIDEBRANCH_MYSQL_URL = 'jdbc:mysql://127.0.0.1:13317/slidebranch'
@@ -132,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SlideBranch-Electron-Windows-x64
-          path: target/electron-installer/SlideBranch-Electron-Setup-x64.exe
+          path: 3源码和数据库/target/electron-installer/SlideBranch-Electron-Setup-x64.exe
           if-no-files-found: error
 
   release:

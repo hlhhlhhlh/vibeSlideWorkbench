@@ -12,7 +12,7 @@ import time
 import urllib.request
 import webbrowser
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "slidebranch.json"
 # Old configurations may still contain these keys. Never pass them to either service.
 RETIRED = {"SLIDEBRANCH_CLOUD_ALLOWED_EMAILS", "SLIDEBRANCH_CLOUD_ALLOWED_EMAILS_FILE"}
@@ -33,7 +33,7 @@ def configuration(path=CONFIG):
         except ValueError as error:
             raise SystemExit(f"{path.name} 格式有误，请检查 JSON 和路径分隔符。") from error
         if not isinstance(values, dict) or set(values) - KEYS - RETIRED:
-            raise SystemExit(f"{path.name} 包含未知选项，请对照 slidebranch.example.json。")
+            raise SystemExit(f"{path.name} 包含未知选项，请对照 tools/slidebranch.example.json。")
         for key, value in values.items():
             if type(value) not in (str, int):
                 raise SystemExit(f"{key} 必须是字符串或数字。")
@@ -57,7 +57,7 @@ def mysql_bin(env):
         if not valid(folder):
             raise SystemExit("MYSQL_BIN 必须指向包含 mysql.exe 和 mysqld.exe 的 bin 目录。")
         return folder
-    candidates = [ROOT.parents[1] / "MySQL/bin", ROOT / "MySQL/bin"]
+    candidates = [ROOT / "MySQL/bin", *(parent / "MySQL/bin" for parent in ROOT.parents[:3])]
     if os.name == "nt":
         import winreg
         for service in ("MySQL84", "MySQL80", "MySQL"):

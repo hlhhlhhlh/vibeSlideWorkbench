@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-DDL = Path(__file__).resolve().parent / "src/main/resources/mysql.sql"
+DDL = Path(__file__).resolve().parents[1] / "database/mysql.sql"
 LOCAL = """assets exports export_items library_items deck_version_slides workbench_identities
 decks deck_members deck_versions project_activity slide_requirements slides generation_jobs
 image_nodes library_item_tags""".split()
