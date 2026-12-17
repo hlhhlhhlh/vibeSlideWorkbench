@@ -1,72 +1,69 @@
-# MySQL 物理模型
+# SlideBranch 物理模型
 
-根据本机 MySQL 8.4 系统目录核对，共 19 张基本表、29 条外键。这里列出的外键包含技术依赖和同一对象内部的引用，不直接用来计算概念图中的菱形数量。
+本机 MySQL 8.4 的系统目录中有 15 张 InnoDB 基本表、13 个视图、27 条外键和 24 个触发器。另有审核过程 `review_submission` 和通过率函数 `approval_rate`。字段清单只统计基本表。
 
-## 基本表对照
+## 基本表与字段
 
-| 序号 | 基本表 | 模型对应及用途 |
-| --- | --- | --- |
-| 1 | `assets` | E4、E5、R7，按摘要去重的物理文件 |
-| 2 | `audit_log` | 系统审计，保留注册、登录和审核记录 |
-| 3 | `cloud_sessions` | 登录会话，令牌到期与撤销 |
-| 4 | `cloud_users` | E1、R5，认证与注册审核 |
-| 5 | `deck_members` | R1，协作者权限 |
-| 6 | `deck_version_slides` | R7，保存时的页面内容 |
-| 7 | `deck_versions` | E6、R6、R9，内容版本 |
-| 8 | `decks` | E2、R1，项目、所有者与邀请 |
-| 9 | `export_items` | R8，冻结的选图顺序 |
-| 10 | `exports` | E6、R6，导出快照与任务状态 |
-| 11 | `generation_jobs` | E4 的生成过程、费用与失败重试 |
-| 12 | `image_nodes` | E4、R3、R4，候选图及其来源 |
-| 13 | `images` | E5、R5，公开前审核 |
-| 14 | `library_item_tags` | E5 的有序标签 |
-| 15 | `library_items` | E5、R4，本地素材 |
-| 16 | `project_activity` | 编辑事件，含归档版本名 |
-| 17 | `slide_requirements` | E3，需求修订历史 |
-| 18 | `slides` | E3、R2、R3，页面与采用指针 |
-| 19 | `workbench_identities` | E1、R1、R9，协作身份和归档作者 |
+| 基本表 | 字段（按定义顺序） |
+| --- | --- |
+| `assets` | id, sha256, storage_key, mime_type, width, height, byte_size, purged_at, file_deleted_at |
+| `cloud_sessions` | token_hash, user_id, expires_at |
+| `deck_members` | deck_id, user_id, permission |
+| `deck_version_slides` | version_id, source_slide_id, position, title, page_type, required_text, content, local_style, asset_id |
+| `decks` | id, title, created_at, style, deleted_at, purge_after, purged_at, owner_id, invite_token_hash, invite_permission, invite_expires_at |
+| `event_log` | id, actor_id, target_id, action, slide_id, page_number, page_title, version_id, archived_deck_id, archived_version_name, created_at |
+| `export_items` | export_id, position, node_id |
+| `generation_jobs` | id, requirements_id, source_node_id, retry_of_job_id, project_style_at_submission, instruction, provider, model, image_size, provider_task_id, unit_price_cents, status, error_message, created_at, started_at, finished_at |
+| `image_nodes` | id, own_asset_id, job_id, library_item_id, requirements_id, project_style_at_upload, created_at, cleared_at, deleted_at, purge_after |
+| `material_tags` | material_id, tag, position |
+| `materials` | id, name, created_at, asset_id, deleted_at, user_id, format, storage_id, width, height, byte_size, thumbnail_bytes, state |
+| `principals` | id, name, kind, linked, state, registered_at |
+| `slide_requirements` | id, slide_id, revision, page_type, required_text, content, local_style |
+| `slides` | id, deck_id, position, title, selected_node_id, deleted_at, requirements_revision, purge_after, purged_at, edit_revision |
+| `snapshots` | id, deck_id, created_at, name, deck_title, deck_style, created_by, format, status, error_message, finished_at, file_deleted_at |
 
-## 全部外键
+## 外键
 
-“允许空值”指子表的外键列。RESTRICT 和 NO ACTION 均阻止删除仍被引用的父记录，CASCADE 随父记录清除明细。
+| 引用列 | 目标键 | 可空 | 删除规则 |
+| --- | --- | --- | --- |
+| `cloud_sessions.user_id` | `principals.id` | NO | NO ACTION |
+| `deck_members.deck_id` | `decks.id` | NO | NO ACTION |
+| `deck_members.user_id` | `principals.id` | NO | NO ACTION |
+| `deck_version_slides.asset_id` | `assets.id` | YES | NO ACTION |
+| `deck_version_slides.source_slide_id` | `slides.id` | NO | NO ACTION |
+| `deck_version_slides.version_id` | `snapshots.id` | NO | CASCADE |
+| `decks.owner_id` | `principals.id` | YES | NO ACTION |
+| `event_log.actor_id` | `principals.id` | YES | NO ACTION |
+| `event_log.archived_deck_id` | `decks.id` | YES | NO ACTION |
+| `event_log.slide_id` | `slides.id` | YES | NO ACTION |
+| `event_log.version_id` | `snapshots.id` | YES | NO ACTION |
+| `export_items.export_id` | `snapshots.id` | NO | NO ACTION |
+| `export_items.node_id` | `image_nodes.id` | NO | NO ACTION |
+| `generation_jobs.requirements_id` | `slide_requirements.id` | YES | NO ACTION |
+| `generation_jobs.retry_of_job_id` | `generation_jobs.id` | YES | NO ACTION |
+| `generation_jobs.source_node_id` | `image_nodes.id` | YES | NO ACTION |
+| `image_nodes.library_item_id` | `materials.id` | YES | NO ACTION |
+| `image_nodes.own_asset_id` | `assets.id` | YES | NO ACTION |
+| `image_nodes.requirements_id` | `slide_requirements.id` | YES | NO ACTION |
+| `material_tags.material_id` | `materials.id` | NO | CASCADE |
+| `materials.asset_id` | `assets.id` | YES | NO ACTION |
+| `materials.user_id` | `principals.id` | YES | NO ACTION |
+| `slide_requirements.slide_id` | `slides.id` | NO | NO ACTION |
+| `slides.deck_id` | `decks.id` | NO | NO ACTION |
+| `slides.selected_node_id` | `image_nodes.id` | YES | NO ACTION |
+| `snapshots.created_by` | `principals.id` | YES | NO ACTION |
+| `snapshots.deck_id` | `decks.id` | NO | NO ACTION |
 
-| 编号 | 子表列 | 引用列 | 允许空值 | 删除规则 |
-| --- | --- | --- | --- | --- |
-| 1 | `audit_log.actor_id` | `cloud_users.id` | 否 | NO ACTION |
-| 2 | `cloud_sessions.user_id` | `cloud_users.id` | 否 | NO ACTION |
-| 3 | `deck_members.deck_id` | `decks.id` | 否 | NO ACTION |
-| 4 | `deck_members.user_id` | `workbench_identities.id` | 否 | NO ACTION |
-| 5 | `deck_version_slides.asset_id` | `assets.id` | 是 | NO ACTION |
-| 6 | `deck_version_slides.source_slide_id` | `slides.id` | 否 | NO ACTION |
-| 7 | `deck_version_slides.version_id` | `deck_versions.id` | 否 | CASCADE |
-| 8 | `deck_versions.created_by` | `workbench_identities.id` | 是 | NO ACTION |
-| 9 | `deck_versions.deck_id` | `decks.id` | 否 | NO ACTION |
-| 10 | `decks.owner_id` | `workbench_identities.id` | 是 | NO ACTION |
-| 11 | `export_items.export_id` | `exports.id` | 否 | NO ACTION |
-| 12 | `export_items.node_id` | `image_nodes.id` | 否 | NO ACTION |
-| 13 | `exports.deck_id` | `decks.id` | 否 | NO ACTION |
-| 14 | `generation_jobs.requirements_id` | `slide_requirements.id` | 是 | NO ACTION |
-| 15 | `generation_jobs.retry_of_job_id` | `generation_jobs.id` | 是 | NO ACTION |
-| 16 | `generation_jobs.source_node_id` | `image_nodes.id` | 是 | NO ACTION |
-| 17 | `image_nodes.library_item_id` | `library_items.id` | 是 | NO ACTION |
-| 18 | `image_nodes.own_asset_id` | `assets.id` | 是 | NO ACTION |
-| 19 | `image_nodes.requirements_id` | `slide_requirements.id` | 是 | NO ACTION |
-| 20 | `images.user_id` | `cloud_users.id` | 否 | NO ACTION |
-| 21 | `library_item_tags.library_item_id` | `library_items.id` | 否 | CASCADE |
-| 22 | `library_items.asset_id` | `assets.id` | 否 | NO ACTION |
-| 23 | `project_activity.actor_id` | `workbench_identities.id` | 是 | NO ACTION |
-| 24 | `project_activity.archived_deck_id` | `decks.id` | 是 | NO ACTION |
-| 25 | `project_activity.slide_id` | `slides.id` | 是 | NO ACTION |
-| 26 | `project_activity.version_id` | `deck_versions.id` | 是 | NO ACTION |
-| 27 | `slide_requirements.slide_id` | `slides.id` | 否 | NO ACTION |
-| 28 | `slides.deck_id` | `decks.id` | 否 | NO ACTION |
-| 29 | `slides.selected_node_id` | `image_nodes.id` | 是 | NO ACTION |
+## 视图
 
-## 需要结合触发器和事务检查的约束
+| 用途 | 视图 |
+| --- | --- |
+| 隔离工作台作者和注册用户 | workbench_identities、cloud_users |
+| 区分本地与公共素材 | library_items、images |
+| 区分版本与导出 | deck_versions、exports |
+| 隔离项目操作和云端审计 | project_activity、audit_log |
+| 关联当前需求、任务来源、文件、事件归属和标签 | slide_details、generation_job_details、image_node_details、project_activity_details、library_item_details |
 
-- 选图外键仅验证候选图存在。触发器再校验同页归属。
-- 当前页面的需求修订号通过事务和更新触发器维护，首版需求与页面一同写入。
-- 导出项外键保证项目输出和候选图存在，触发器验证候选图归属于导出项目。
-- 审核日志的目标编号按事件类别解释，允许删除图片后保留历史记录。
+前八个视图用 WITH CASCADED CHECK OPTION 限制通过视图写入的行。视图只区分业务范围，服务端仍须检查登录身份和访问权限。审核对象 target_id 由事件类型解释，保留删除前的对象编号，没有指向多个表的外键。
 
-[工作台建表脚本](../src/main/resources/mysql.sql) · [云端建表脚本](../src/main/resources/mysql-cloud.sql) · [返回概念模型](database-design.md)
+[统一建表脚本](../src/main/resources/mysql.sql) · [候选键与范式分析](database-design.md) · [迁移与测试](implementation.md)

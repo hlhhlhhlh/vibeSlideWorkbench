@@ -47,8 +47,8 @@ final class Collaboration {
 
     long identify(String email) throws SQLException {
         db.execute("""
-                INSERT INTO workbench_identities(name,kind) VALUES(?,'cloud')
-                ON DUPLICATE KEY UPDATE id=id
+                INSERT INTO principals(name,kind) VALUES(?,'cloud')
+                ON DUPLICATE KEY UPDATE linked=TRUE
                 """, email);
         return number(db.one("SELECT id FROM workbench_identities WHERE kind='cloud' AND lower(name)=lower(?)", email), "id");
     }

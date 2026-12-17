@@ -3,12 +3,11 @@ import json
 import os
 from pathlib import Path
 import socket
-import subprocess
 import urllib.request
 from unittest.mock import patch
 
 from mysql_fixture import settings, test_directory
-from local_mysql import ROOT, BIN, check
+from local_mysql import ROOT
 import launcher
 
 
@@ -21,13 +20,6 @@ def free_port():
 def main():
     with test_directory("services-", ROOT / "target") as folder:
         credentials = settings(folder)
-        schema = credentials["SLIDEBRANCH_MYSQL_URL"].split("/")[-1]
-        from local_mysql import PORT
-        check(subprocess.run([str(BIN / "mysql.exe"), "--no-defaults", "--host=127.0.0.1",
-                              f"--port={PORT}", "-uroot", schema],
-                             input=(ROOT / "src/main/resources/mysql-cloud.sql").read_bytes(),
-                             env=dict(os.environ, MYSQL_PWD=credentials["SLIDEBRANCH_MYSQL_PASSWORD"]),
-                             capture_output=True))
         app, cloud = free_port(), free_port()
         while app == cloud:
             cloud = free_port()

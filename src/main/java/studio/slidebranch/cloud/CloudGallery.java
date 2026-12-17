@@ -50,7 +50,9 @@ final class CloudGallery {
     private static final Pattern ITEM_PATH = Pattern.compile("/api/gallery/([1-9][0-9]{0,18})(?:/(image|thumbnail))?");
     private static final Pattern MANAGED_FILE = Pattern.compile("[0-9a-f-]{36}(?:\\.png|\\.jpeg|-preview\\.png)");
     private static final String IMAGE_COLUMNS = """
-            SELECT id, user_id, name, tags_json, format, storage_id, width, height, byte_size, created_at
+            SELECT id, user_id, name, format, storage_id, width, height, byte_size, created_at,
+                (SELECT CONCAT('[',COALESCE(GROUP_CONCAT(JSON_QUOTE(t.tag) ORDER BY t.position),''),']')
+                 FROM material_tags t WHERE t.material_id=images.id) AS tags_json
             """;
     private final Path files;
     private final CloudAuth auth;
@@ -160,7 +162,7 @@ final class CloudGallery {
         try (var connection = connect(); var statement = connection.prepareStatement(IMAGE_COLUMNS + """
                 , COUNT(*) OVER () AS matches_total FROM images
                 WHERE state='approved' AND id < ? AND (? = '' OR instr(lower(name), lower(?)) > 0 OR EXISTS (
-                    SELECT 1 FROM JSON_TABLE(tags_json,'$[*]' COLUMNS(tag VARCHAR(320) PATH '$')) AS jt WHERE instr(lower(tag), lower(?)) > 0
+                    SELECT 1 FROM material_tags t WHERE t.material_id=images.id AND instr(lower(t.tag),lower(?))>0
                 )) ORDER BY id DESC LIMIT ? OFFSET ?
                 """)) {
             statement.setLong(1, before);
@@ -333,18 +335,17 @@ final class CloudGallery {
             Files.move(thumbnail, publishedThumbnail, StandardCopyOption.ATOMIC_MOVE);
             long id;
             try (var statement = connection.prepareStatement("""
-                    INSERT INTO images(user_id, name, tags_json, format, storage_id, width, height, byte_size, thumbnail_bytes)
-                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO images(user_id, name, state, format, storage_id, width, height, byte_size, thumbnail_bytes)
+                    VALUES(?, ?, 'pending', ?, ?, ?, ?, ?, ?)
                     """, java.sql.Statement.RETURN_GENERATED_KEYS)) {
                 statement.setLong(1, userId);
                 statement.setString(2, fields.name());
-                statement.setString(3, JSON.toJson(fields.tags()));
-                statement.setString(4, data.format());
-                statement.setString(5, storageId);
-                statement.setInt(6, data.pixels().getWidth());
-                statement.setInt(7, data.pixels().getHeight());
-                statement.setLong(8, imageBytes);
-                statement.setLong(9, thumbnailBytes);
+                statement.setString(3, data.format());
+                statement.setString(4, storageId);
+                statement.setInt(5, data.pixels().getWidth());
+                statement.setInt(6, data.pixels().getHeight());
+                statement.setLong(7, imageBytes);
+                statement.setLong(8, thumbnailBytes);
                 statement.executeUpdate();
                 try (var row = statement.getGeneratedKeys()) {
                     if (!row.next()) {
@@ -352,6 +353,17 @@ final class CloudGallery {
                     }
                     id = row.getLong(1);
                 }
+            }
+            try (var tag = connection.prepareStatement(
+                    "INSERT INTO material_tags(material_id,tag,position) VALUES(?,?,?)")) {
+                int position = 0;
+                for (String value : fields.tags()) {
+                    tag.setLong(1, id);
+                    tag.setString(2, value);
+                    tag.setInt(3, ++position);
+                    tag.addBatch();
+                }
+                if (position > 0) tag.executeBatch();
             }
             connection.commit();
             committed = true;

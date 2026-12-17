@@ -16,7 +16,7 @@ with test_directory("review-", JAR.parent) as folder:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
-    env=dict(os.environ, **settings(folder, cloud=True))
+    env=dict(os.environ, **settings(folder))
     env.update(SLIDEBRANCH_CLOUD_ADMIN_EMAIL="admin@example.org", SLIDEBRANCH_CLOUD_ALLOWED_EMAILS="user@example.org",
                SLIDEBRANCH_SMTP_USERNAME="admin@example.org", SLIDEBRANCH_SMTP_PASSWORD="test",
                SLIDEBRANCH_CLOUD_DATA=str(folder), SLIDEBRANCH_CLOUD_PORT=str(port))
@@ -24,9 +24,9 @@ with test_directory("review-", JAR.parent) as folder:
     a,b=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
     for name,t in [('admin',a),('user',b)]:
         digest=base64.urlsafe_b64encode(hashlib.sha256(t.encode()).digest()).decode().rstrip('=')
-        user=db.execute("INSERT INTO cloud_users(email,state) VALUES(?,'approved')",(name+'@example.org',)).lastrowid
+        user=db.execute("INSERT INTO principals(name,state,linked,registered_at) VALUES(?,'approved',FALSE,NOW())",(name+'@example.org',)).lastrowid
         db.execute("INSERT INTO cloud_sessions VALUES(?,?,UNIX_TIMESTAMP()+120)",(digest,user))
-    db.execute("INSERT INTO cloud_users(email) VALUES "+",".join(f"('item{i}@example.org')" for i in range(14)))
+    db.execute("INSERT INTO principals(name,state,linked,registered_at) VALUES "+",".join(f"('item{i}@example.org','pending',FALSE,NOW())" for i in range(14)))
     uid="3"
 
     def req(path='admin',data=None,token=a,code=200):
@@ -53,12 +53,15 @@ with test_directory("review-", JAR.parent) as folder:
         action=dict(user,id=uid,decision='approved')
         req(data=action)
         req(data=action,code=409)
-        i=str(req('gallery/upload?name=test&tag=ok',single_pixel_png(),b,201)['id'])
+        i=str(req('gallery/upload?name=test&tag=ok&tag=blue&tag=ok',single_pixel_png(),b,201)['id'])
         req('gallery/'+i+'/image',token='',code=404)
         req('gallery/'+i+'/thumbnail',token=b,code=404)
         assert req('gallery/'+i+'/thumbnail')
         req(data=dict(tab='image',page='1',decision='approved',id=i))
         assert req('gallery/'+i+'/image',token='')
+        assert req('gallery?q=blue',token='')['items'][0]['tags']==['ok','blue']
+        assert db.execute("SELECT COUNT(*) FROM library_items").fetchone()==(0,)
+        assert db.execute("SELECT COUNT(*) FROM project_activity").fetchone()==(0,)
         assert str(req('gallery?q=ok',token='')['items'][0]['id'])==i
         req(data=dict(tab='user',page='1',decision='rejected',id='4'))
         logs=req(data=dict(tab='log',page='2'))

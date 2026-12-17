@@ -250,7 +250,11 @@ final class CloudAuth implements AutoCloseable {
     }
 
     private User findOrCreateUser(String email) throws SQLException {
-        try (var insert = database.prepareStatement("INSERT INTO cloud_users(email,state) VALUES(?,?) ON DUPLICATE KEY UPDATE state=IF(?=1,'approved',state)")) {
+        try (var insert = database.prepareStatement("""
+                INSERT INTO principals(name,state,registered_at,linked) VALUES(?,?,CURRENT_TIMESTAMP,FALSE) AS incoming
+                ON DUPLICATE KEY UPDATE registered_at=COALESCE(principals.registered_at,CURRENT_TIMESTAMP),
+                    state=IF(?=1,'approved',COALESCE(principals.state,incoming.state))
+                """)) {
             insert.setString(1, email);
             insert.setString(2, adminEmail.equals(email) ? "approved" : "pending");
             insert.setBoolean(3, adminEmail.equals(email));

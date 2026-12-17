@@ -191,7 +191,7 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 
 ## 数据关系
 
-工作台初始化使用 [mysql.sql](src/main/resources/mysql.sql)。图片存为文件，MySQL 按 SHA-256 记录和复用素材。
+工作台与云端共用一套表结构，每个空库执行一次建表脚本。旧版 19 表本机库请先按[升级说明](docs/implementation.md)迁移。初始化使用 [mysql.sql](src/main/resources/mysql.sql)。图片存为文件，MySQL 按 SHA-256 记录和复用素材。
 
 | 表 | 关系与用途 |
 | --- | --- |
@@ -199,14 +199,16 @@ $env:RIGHTAPI_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'RightAPI
 | `slides` | 管理页序和当前选图，删除页面时保留历史 |
 | `assets` | 保存文件名、格式、尺寸和校验值 |
 | `slide_requirements` | 按页面和版本号保存页面要求 |
-| `library_items`、`library_item_tags` | 素材引用去重后的文件，每个标签单独保存 |
+| `materials`、`material_tags` | 素材引用去重后的文件，每个标签单独保存 |
 | `image_nodes` | 通过历史要求或任务关联页面，通过素材或直接引用关联图片文件 |
 | `generation_jobs` | 任务记录执行参数和状态。首次任务保存输入引用，重试引用原请求，费用在查询时估算 |
-| `exports` | 记录 PPTX 或 PDF 的导出任务 |
+| `principals`、`cloud_sessions` | 统一身份与独立登录会话 |
+| `deck_members` | 每个项目内的成员权限 |
+| `snapshots`、`deck_version_slides` | 保存内容版本及其页面，或记录 PPTX、PDF 导出任务 |
 | `export_items` | 按导出页序保存当时选中的节点 |
-| `project_activity` | 记录一次项目操作及其操作者，可关联被改动的页面和所用的项目版本 |
+| `event_log` | 记录项目活动与云端审计，分别通过视图查询 |
 
-外键与触发器限制选图和父节点归属，节点生成后保持不可变。模型调用在数据库事务之外执行，成功后用短事务写入节点和状态。重启后会继续处理排队任务，中断的执行中任务标记为失败，可以从界面重试生成。导出时先保存图片和顺序的快照，再生成 16:9 文件。其他比例的图片按原比例居中，完整保留画面。工作台的 15 张业务表和候选键见[本地数据库设计](docs/database-design.md)。
+外键与触发器限制选图和父节点归属，节点生成后保持不可变。模型调用在数据库事务之外执行，成功后用短事务写入节点和状态。重启后会继续处理排队任务，中断的执行中任务标记为失败，可以从界面重试生成。导出时先保存图片和顺序的快照，再生成 16:9 文件。其他比例的图片按原比例居中，完整保留画面。全系统 15 张基本表、候选键和第三范式分析见[数据库设计](docs/database-design.md)。
 
 备份工作台时先停止应用，再复制整个本地数据目录。
 

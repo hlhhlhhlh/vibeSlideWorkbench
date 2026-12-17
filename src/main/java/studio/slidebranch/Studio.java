@@ -341,7 +341,7 @@ final class Studio {
             values.add(query);
         }
         if (!tag.isBlank()) {
-            filter += " AND EXISTS (SELECT 1 FROM library_item_tags t WHERE t.library_item_id=l.id AND t.tag=?)";
+            filter += " AND EXISTS (SELECT 1 FROM material_tags t WHERE t.material_id=l.id AND t.tag=?)";
             values.add(tag);
         }
         var rows = db.rows("""
@@ -399,7 +399,7 @@ final class Studio {
             }
             if (tags != null) {
                 var cleanTags = libraryTags(tags);
-                db.execute("DELETE FROM library_item_tags WHERE library_item_id=?", id);
+                db.execute("DELETE FROM material_tags WHERE material_id=?", id);
                 insertLibraryTags(id, cleanTags);
             }
             return null;
@@ -408,7 +408,7 @@ final class Studio {
 
     private void insertLibraryTags(long item, List<String> tags) throws SQLException {
         for (int index = 0; index < tags.size(); index++) {
-            db.execute("INSERT INTO library_item_tags(library_item_id,tag,position) VALUES(?,?,?)",
+            db.execute("INSERT INTO material_tags(material_id,tag,position) VALUES(?,?,?)",
                     item, tags.get(index), index + 1);
         }
     }

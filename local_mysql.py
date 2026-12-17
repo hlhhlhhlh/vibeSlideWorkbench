@@ -15,6 +15,8 @@ ENV = configuration()
 BIN = mysql_bin(ENV) if not ENV.get("SLIDEBRANCH_MYSQL_URL") else None
 PORT = int(ENV.get("MYSQL_PORT", "13317"))
 ACCOUNT = HOME / "credentials.json"
+SWITCH = HOME / "use-3nf"
+SCHEMA = "slidebranch3nf" if SWITCH.exists() else "slidebranch"
 READY = HOME / "ready"
 SQL = HOME / "bootstrap.sql"
 
@@ -54,7 +56,7 @@ def main():
                             "start" if READY.exists() else "init"], check=True)
             creds = json.loads(ACCOUNT.read_text(encoding="ascii"))
             env.update(SLIDEBRANCH_MYSQL_USER="slidebranch", SLIDEBRANCH_MYSQL_PASSWORD=creds["app"],
-                       SLIDEBRANCH_MYSQL_URL=f"jdbc:mysql://127.0.0.1:{PORT}/slidebranch")
+                       SLIDEBRANCH_MYSQL_URL=f"jdbc:mysql://127.0.0.1:{PORT}/{SCHEMA}")
         env.setdefault("SLIDEBRANCH_DATA", str(ROOT / "data"))
         env.setdefault("SLIDEBRANCH_CLOUD_DATA", str(ROOT / "cloud-data"))
         if args.command == "up":
@@ -113,7 +115,7 @@ def main():
     if args.command == "stop":
         check(mysql(creds["root"], "SHUTDOWN"))
         return
-    print(check(mysql(creds["root"], "SELECT VERSION(),COUNT(*) AS projects FROM slidebranch.decks")))
+    print(check(mysql(creds["root"], f"SELECT VERSION(),'{SCHEMA}',COUNT(*) AS projects FROM {SCHEMA}.decks")))
 
 
 if __name__ == "__main__":

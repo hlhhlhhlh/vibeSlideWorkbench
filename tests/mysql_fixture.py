@@ -15,13 +15,13 @@ from migrate_mysql import literal
 schemas = {}
 
 
-def settings(data, cloud=False):
+def settings(data):
     creds = json.loads(ACCOUNT.read_text())
     if data not in schemas:
         name = "sb_test_" + secrets.token_hex(10)
         check(mysql(creds["root"], f"CREATE DATABASE {name}"))
         atexit.register(mysql, creds["root"], f"DROP DATABASE {name}")
-        with (ROOT / "src/main/resources" / ("mysql-cloud.sql" if cloud else "mysql.sql")).open("rb") as f:
+        with (ROOT / "src/main/resources" / "mysql.sql").open("rb") as f:
             ddl = f.read()
         import subprocess
         from local_mysql import BIN

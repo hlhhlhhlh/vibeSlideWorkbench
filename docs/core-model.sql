@@ -1,25 +1,12 @@
 -- Read-only projection for a co-located workbench and its own cloud service.
 -- Each result is an instance count, not a count of conceptual types.
 WITH
-e1_user AS (
-    SELECT w.id AS local_id, c.id AS cloud_id
-    FROM workbench_identities w LEFT JOIN cloud_users c
-        ON w.kind='cloud' AND LOWER(w.name)=c.email
-    UNION ALL
-    SELECT NULL, c.id FROM cloud_users c WHERE NOT EXISTS (
-        SELECT 1 FROM workbench_identities w WHERE w.kind='cloud' AND LOWER(w.name)=c.email)
-),
+e1_user AS (SELECT id FROM principals),
 e2_project AS (SELECT id FROM decks),
 e3_page AS (SELECT id,deck_id,selected_node_id FROM slide_details),
 e4_candidate AS (SELECT id,slide_id,library_item_id FROM image_node_details),
-e5_material AS (
-    SELECT 'local' AS scope_name,id,name FROM library_items
-    UNION ALL SELECT 'cloud',id,name FROM images
-),
-e6_snapshot AS (
-    SELECT 'version' AS kind,id,deck_id,created_at FROM deck_versions
-    UNION ALL SELECT 'export',id,deck_id,created_at FROM exports
-),
+e5_material AS (SELECT id FROM materials),
+e6_snapshot AS (SELECT IF(format IS NULL,'version','export') AS kind,id,deck_id FROM snapshots),
 r1_participate AS (
     SELECT owner_id AS user_id,id AS deck_id,'owner' AS role_name FROM decks WHERE owner_id IS NOT NULL
     UNION ALL SELECT user_id,deck_id,permission FROM deck_members
