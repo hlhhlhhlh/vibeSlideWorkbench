@@ -83,6 +83,19 @@ final class CloudWorkbench {
         return endpoint.origin() != null;
     }
 
+    String health() {
+        if (!configured()) return "unconfigured";
+        try {
+            var response = request("GET", "/api/health", null, null, null, 2048, 1800, 2500);
+            if (response.status() == 404) return "unsupported";
+            var result = parseJson(response);
+            if (!"slidebranch-cloud".equals(result.get("service").getAsString())) return "unsupported";
+            return response.status() == 200 && result.get("database").getAsBoolean() ? "online" : "degraded";
+        } catch (RuntimeException unavailable) {
+            return "offline";
+        }
+    }
+
     boolean supportsLanLogin() {
         return endpoint.availableOnNetwork();
     }

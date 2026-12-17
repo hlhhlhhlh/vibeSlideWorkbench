@@ -222,6 +222,12 @@ public final class Main {
             staticFile(exchange, path);
             return;
         }
+        if (method.equals("GET") && path.equals("/api/services")) {
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            json(exchange, 200, Map.of("workbench", "online",
+                    "database", studio.db.available() ? "online" : "offline", "cloud", cloud.health()));
+            return;
+        }
         if (path.startsWith("/api/cloud/")) {
             cloudRoute(exchange, method, path);
             return;

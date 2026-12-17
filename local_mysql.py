@@ -7,17 +7,21 @@ import secrets
 import subprocess
 import sys
 import time
+from launcher import configuration, mysql_bin, java_command, child_env, launch
 
 ROOT = Path(__file__).resolve().parent
 HOME = ROOT / "data/mysql-local"
-BIN = Path(os.getenv("MYSQL_BIN", ROOT.parents[1] / "MySQL/bin"))
-PORT = 13317
+ENV = configuration()
+BIN = mysql_bin(ENV) if not ENV.get("SLIDEBRANCH_MYSQL_URL") else None
+PORT = int(ENV.get("MYSQL_PORT", "13317"))
 ACCOUNT = HOME / "credentials.json"
 READY = HOME / "ready"
 SQL = HOME / "bootstrap.sql"
 
 
 def mysql(password, statement=None, source=None):
+    if not BIN:
+        raise SystemExit("请在 slidebranch.json 中配置 MYSQL_BIN。")
     command = [str(BIN / "mysql.exe"), "--no-defaults", "--host=127.0.0.1", f"--port={PORT}",
                "--user=root", "--default-character-set=utf8mb4", "--batch", "--skip-column-names"]
     if statement:
@@ -33,9 +37,36 @@ def check(result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["init", "start", "stop", "status", "app", "cloud"])
+    parser.add_argument("command", choices=["init", "start", "stop", "status", "app", "cloud", "up"])
+    parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     os.chdir(ROOT)
+    if args.command in ("app", "cloud", "up"):
+        env = ENV.copy()
+        if env.get("SLIDEBRANCH_MYSQL_URL"):
+            if not env["SLIDEBRANCH_MYSQL_URL"].startswith("jdbc:mysql://") or not all(
+                    env.get(k) for k in ("SLIDEBRANCH_MYSQL_USER", "SLIDEBRANCH_MYSQL_PASSWORD")):
+                raise SystemExit("外部数据库需要 MySQL JDBC 地址、用户名及密码。")
+        else:
+            if not READY.exists() and (HOME.exists() or args.command != "up"):
+                raise SystemExit("本机数据库未就绪，请检查 data/mysql-local，首次使用请执行 init。")
+            subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve()),
+                            "start" if READY.exists() else "init"], check=True)
+            creds = json.loads(ACCOUNT.read_text(encoding="ascii"))
+            env.update(SLIDEBRANCH_MYSQL_USER="slidebranch", SLIDEBRANCH_MYSQL_PASSWORD=creds["app"],
+                       SLIDEBRANCH_MYSQL_URL=f"jdbc:mysql://127.0.0.1:{PORT}/slidebranch")
+        env.setdefault("SLIDEBRANCH_DATA", str(ROOT / "data"))
+        env.setdefault("SLIDEBRANCH_CLOUD_DATA", str(ROOT / "cloud-data"))
+        if args.command == "up":
+            return launch(env, not args.no_browser)
+        raise SystemExit(subprocess.call(java_command(args.command, env), env=child_env(args.command, env)))
+    if ENV.get("SLIDEBRANCH_MYSQL_URL"):
+        raise SystemExit("当前使用外部数据库。此命令仅管理本机独立实例。")
+    if not BIN:
+        raise SystemExit("未找到 MySQL，请在 slidebranch.json 中配置 MYSQL_BIN。")
+    if args.command != "init" and not READY.exists():
+        raise SystemExit("本机数据库尚未初始化或初始化中断，请检查 data/mysql-local。")
+    print(f"MySQL  {BIN}  127.0.0.1:{PORT}", flush=True)
     folder = HOME / "db"
     server = [str(BIN / "mysqld.exe"), "--no-defaults", "--standalone", f"--datadir={folder}"]
     if args.command == "init":
@@ -56,11 +87,7 @@ def main():
                        encoding="ascii")
         subprocess.run(server + ["--initialize-insecure", "--console"], check=True)
     creds = json.loads(ACCOUNT.read_text(encoding="ascii"))
-    if args.command in ("app", "cloud") and mysql(creds["root"], "SELECT 1").returncode:
-        subprocess.run([sys.executable, str(Path(__file__).resolve()), "start"], check=True)
     if args.command in ("start", "init"):
-        if args.command == "start" and not READY.exists():
-            raise SystemExit("Incomplete initialization. Inspect data/mysql-local/db/server.err")
         if args.command == "init":
             server.append(f"--init-file={SQL}")
         if mysql(creds["root"], "SELECT 1").returncode:
@@ -70,7 +97,7 @@ def main():
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for _ in range(45):
                 if process.poll() is not None:
-                    raise SystemExit("MySQL stopped. Check server.err and port 13317.")
+                    raise SystemExit(f"MySQL stopped. Check server.err and port {PORT}.")
                 if not mysql(creds["root"], "SELECT 1").returncode:
                     break
                 time.sleep(.4)
@@ -87,14 +114,6 @@ def main():
         check(mysql(creds["root"], "SHUTDOWN"))
         return
     print(check(mysql(creds["root"], "SELECT VERSION(),COUNT(*) AS projects FROM slidebranch.decks")))
-    if args.command in ("app", "cloud"):
-        java = Path(os.getenv("JAVA_HOME", "D:/java")) / "bin/java.exe"
-        jar = "slidebranch-cloud" if args.command == "cloud" else "slidebranch"
-        env = dict(os.environ, SLIDEBRANCH_MYSQL_USER="slidebranch", SLIDEBRANCH_MYSQL_PASSWORD=creds["app"],
-                   SLIDEBRANCH_MYSQL_URL=f"jdbc:mysql://127.0.0.1:{PORT}/slidebranch")
-        env["SLIDEBRANCH_DATA"] = str(ROOT / "data")
-        env["SLIDEBRANCH_CLOUD_DATA"] = str(ROOT / "cloud-data")
-        raise SystemExit(subprocess.call([str(java), "-jar", f"target/{jar}.jar"], env=env))
 
 
 if __name__ == "__main__":

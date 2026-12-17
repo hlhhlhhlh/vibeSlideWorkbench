@@ -15,6 +15,14 @@ final class Database implements AutoCloseable {
         connection = studio.slidebranch.shared.MySql.open();
     }
 
+    synchronized boolean available() {
+        try {
+            return connection.isValid(2);
+        } catch (SQLException failure) {
+            return false;
+        }
+    }
+
     interface Transaction<T> {
         T run() throws Exception;
     }

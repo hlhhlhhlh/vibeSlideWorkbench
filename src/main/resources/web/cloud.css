@@ -174,3 +174,24 @@ html:not([data-cloud-configured="true"]) #cloud-dialog {
 .review-row { padding:10px 0; border-bottom:1px solid #9495aa55; }
 .review-row small { display:block; opacity:.76; margin-top:5px; }
 .review-row img { width:88px; height:60px; object-fit:contain; }
+
+.service-list > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 8px 0;
+    padding: 14px;
+    background: var(--surface-2);
+    border-radius: 12px;
+}
+.service-list dd { margin: 0; font-weight: 600; }
+.service-list dd::before { content: "●"; margin-right: 7px; }
+.service-list [data-state="online"] { color: var(--success); }
+.service-list :is([data-state="offline"], [data-state="degraded"]) { color: var(--danger, #c55448); }
+@media (max-width: 1250px) {
+    #admin-entry .label, #service-button .label { display: none; }
+}
+@media (max-width: 600px) {
+    .topbar .global-tools { overflow-x: auto; min-width: 0; }
+    .topbar .global-tools button { flex-shrink: 0; }
+}

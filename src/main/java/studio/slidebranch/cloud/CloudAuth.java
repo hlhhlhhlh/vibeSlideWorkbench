@@ -302,6 +302,16 @@ final class CloudAuth implements AutoCloseable {
         return Map.of("access_token", accessToken, "expires_in", SESSION_SECONDS, "user", authorization.user);
     }
 
+    synchronized boolean available() {
+        try (var query = database.createStatement()) {
+            query.setQueryTimeout(2);
+            query.executeQuery("SELECT 1 FROM cloud_users, images, audit_log, cloud_sessions LIMIT 0").close();
+            return true;
+        } catch (SQLException failure) {
+            return false;
+        }
+    }
+
     synchronized User current(HttpExchange exchange) throws SQLException {
         String token = bearer(exchange);
         if (token == null) {

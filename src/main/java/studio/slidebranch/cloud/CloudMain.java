@@ -130,6 +130,11 @@ public final class CloudMain {
             }
             String method = exchange.getRequestMethod();
             String path = exchange.getRequestURI().getPath();
+            if ("GET".equals(method) && path.equals("/api/health")) {
+                boolean ready = auth.available();
+                json(exchange, ready ? 200 : 503, Map.of("service", "slidebranch-cloud", "database", ready));
+                return;
+            }
             if (path.equals("/") || path.equals("/cloud-gallery.js") || path.equals("/cloud-gallery.css")
                     || path.equals("/api/gallery") || path.startsWith("/api/gallery/")) {
                 gallery.handle(exchange, method, path);

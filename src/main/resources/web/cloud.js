@@ -26,6 +26,13 @@ function renderCloudAccount() {
     $("cloud-gallery-tools").hidden = !configured;
     $("cloud-upload").hidden = !user;
     $("open-admin").hidden = !user?.admin;
+    const adminLabel = user?.admin ? "管理后台" : "管理员登录";
+    $("admin-entry").querySelector(".label").textContent = adminLabel;
+    $("admin-entry").title = adminLabel;
+    $("admin-entry").setAttribute("aria-label", adminLabel);
+    $("admin-switch").hidden = !user || user.admin;
+    $("admin-verify").hidden = Boolean(user) || !loginAvailable;
+    $("admin-verify").disabled = cloudLoginInProgress;
     if (!user?.admin) $("admin-panel").close();
     $("settings-button").hidden = !cloudStatus.local;
 
@@ -33,7 +40,7 @@ function renderCloudAccount() {
     let accountMessage = "用邮箱接收 6 位验证码。首次验证后提交注册申请，审核通过后可登录。";
     let galleryMessage = "访客可浏览图片，登录后可以上传。";
     if (!configured) {
-        accountMessage = "此工作台还未配置云端地址。请在 slidebranch-cloud.env 中设置地址后重启。";
+        accountMessage = "尚未连接账号服务。请配置 slidebranch.json 并重新启动。";
         galleryMessage = "此工作台还未配置云端地址。";
     } else if (user) {
         label = "已登录";
@@ -50,6 +57,11 @@ function renderCloudAccount() {
         }
         galleryMessage = "访客可浏览图片。" + accountMessage;
     }
+    $("admin-login-notice").textContent = user && !user.admin
+        ? "当前邮箱没有管理员权限。请先退出，再使用管理员邮箱登录。"
+        : !user && loginAvailable && !cloudLoginInProgress
+            ? "请使用云端配置的管理员邮箱接收验证码。验证成功后将打开审核与日志。"
+            : accountMessage;
     cloudAccountButton.dataset.signedIn = String(Boolean(user));
     cloudAccountButton.querySelector(".label").textContent = label;
     cloudAccountButton.setAttribute("aria-label", label);
@@ -83,6 +95,10 @@ async function openCloudAccount() {
 }
 
 function showCloudLoginError(message) {
+    if ($("admin-login-dialog").open) {
+        $("admin-login-notice").textContent = message;
+        return;
+    }
     $("cloud-sign-in-status").textContent = message;
     $("cloud-account-status").textContent = message;
     if (!cloudAccountDialog.open && !cloudDialog.open) {
@@ -456,3 +472,69 @@ $("review-filter").onsubmit = event => {
     event.preventDefault();
     loadReview();
 };
+
+const adminLoginDialog = $("admin-login-dialog");
+function enterAdmin() {
+    if (!cloudStatus.user?.admin) return;
+    adminLoginDialog.close();
+    $("open-admin").click();
+}
+$("admin-entry").onclick = async () => {
+    adminLoginDialog.showModal();
+    $("admin-verify").hidden = $("admin-switch").hidden = true;
+    $("admin-login-notice").textContent = "正在确认账号…";
+    try {
+        await refreshCloudStatus();
+        if (adminLoginDialog.open) enterAdmin();
+    } catch (error) {
+        $("admin-login-notice").textContent = error.message;
+    }
+};
+$("admin-verify").onclick = async () => {
+    await signInToCloud();
+    if (adminLoginDialog.open) enterAdmin();
+};
+$("admin-switch").onclick = signOutOfCloud;
+
+const serviceDialog = $("services-dialog");
+const serviceLabels = {
+    online: "已连接", offline: "连接失败", unconfigured: "未配置", degraded: "云端数据库异常",
+    unsupported: "不支持检测", unknown: "无法确认", checking: "检测中…"
+};
+function showService(key, state) {
+    const row = $("service-" + key);
+    row.dataset.state = state;
+    row.textContent = serviceLabels[state] || serviceLabels.unknown;
+}
+async function checkServices() {
+    const refresh = $("service-refresh");
+    if (refresh.disabled) return;
+    refresh.disabled = true;
+    const message = $("service-message");
+    message.textContent = "";
+    const keys = ["workbench", "database", "cloud"];
+    keys.forEach(key => showService(key, "checking"));
+    try {
+        const response = await fetch("/api/services", {cache: "no-store", signal: AbortSignal.timeout(9000)});
+        if (!response.ok) throw new Error();
+        const state = await response.json();
+        keys.forEach(key => showService(key, state[key]));
+        const hint = state.database !== "online" ? "请检查 MySQL 进程和连接配置，然后重启工作台。"
+            : state.cloud === "unconfigured" ? "可使用本机项目。配置账号服务后即可登录和审核。"
+            : state.cloud !== "online" ? "请检查账号服务及其数据库，确认服务地址和版本。"
+            : "服务连接正常。此检测不发送验证码。";
+        message.textContent = hint + "　" + new Date().toLocaleTimeString();
+    } catch {
+        showService("workbench", "offline");
+        showService("database", "unknown");
+        showService("cloud", "unknown");
+        message.textContent = "未收到工作台响应，请检查服务后重试。";
+    } finally {
+        refresh.disabled = false;
+    }
+}
+$("service-button").onclick = $("admin-services").onclick = () => {
+    serviceDialog.showModal();
+    checkServices();
+};
+$("service-refresh").onclick = checkServices;

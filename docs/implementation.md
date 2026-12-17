@@ -4,7 +4,13 @@
 
 本次使用 MySQL 8.4.13、Connector/J 9.3.0、Java 21 以上版本与 Maven。工作台和云端分别打包为 slidebranch.jar 与 slidebranch-cloud.jar。两者使用 shared/MySql.java 建立连接，统一按 UTC 读写时间。项目库由工作台管理，账号和公共图库由云端服务管理。工作台通过 HTTP 请求云端，无需从浏览器连接数据库。
 
-### 本机复现
+### 一键启动与状态检查
+
+Windows 下运行 start-slidebranch.cmd。配置方法见 [启动说明](../README.md)。启动器按数据库、账号服务、工作台的顺序检查就绪状态。已配置外部服务时复用对应服务。本机数据库已初始化时不重复导入。工作台顶部「管理员登录」使用原有验证码流程，后台接口仍校验服务端身份。
+
+GET /api/services 返回工作台、数据库和账号服务三项状态。工作台用 JDBC isValid 检查当前连接，账号服务的 GET /api/health 检查四张业务表能否读取。状态接口不返回密码、数据库地址或管理员邮箱。未配置、连接失败、旧版不支持检测以及账号库异常分别提示。测试命令为 python tests/smoke_launcher.py。
+
+### 分别启动服务
 
 从项目根目录执行。当前电脑已完成初始化，直接运行以下命令即可。app 会尝试启动本项目的 MySQL 实例。工作台默认监听 8080，端口被占用时先设置环境变量 SLIDEBRANCH_PORT。
 

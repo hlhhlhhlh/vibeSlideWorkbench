@@ -246,6 +246,8 @@
             <button id="commands" class="ghost" type="button" title="快捷操作 (Ctrl / ⌘ + K)" aria-label="快捷操作" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"><span data-icon="search"></span><kbd>Ctrl K</kbd></button>
             <button id="cloud-button" class="ghost" type="button" aria-label="云端图库" title="云端图库" aria-haspopup="dialog"><span data-icon="cloud"></span><span class="label">云端图库</span></button>
             <button id="theme-button" class="ghost theme-button" type="button"><span data-icon="theme"></span><span id="theme-label" class="label"></span></button>
+            <button id="service-button" class="ghost" type="button" aria-label="服务状态" title="服务状态" aria-haspopup="dialog"><span data-icon="pulse"></span><span class="label">服务状态</span></button>
+            <button id="admin-entry" class="ghost" type="button" aria-label="管理员登录" title="管理员登录" aria-haspopup="dialog"><span data-icon="shield"></span><span class="label">管理员登录</span></button>
             <button id="settings-button" class="ghost" type="button" aria-label="本机设置" title="本机设置"><span data-icon="settings"></span><span class="label">设置</span></button>
             <button id="cloud-account-button" type="button" aria-label="邮箱登录" title="邮箱登录" aria-haspopup="dialog">
                 <span data-icon="user"></span><span class="label">邮箱登录</span>
@@ -949,6 +951,33 @@
                 <button type="submit" class="primary"><span data-icon="sparkle"></span><span id="batch-submit-label">开始生成</span></button>
             </div>
         </form>
+    </dialog>
+    <dialog id="services-dialog" aria-labelledby="services-title">
+        <div class="dialog-header">
+            <span class="dialog-mark" data-icon="pulse"></span>
+            <h2 id="services-title">服务状态</h2>
+            <button type="button" class="icon" data-close="services-dialog" aria-label="关闭服务状态"><span data-icon="close"></span></button>
+        </div>
+        <dl class="service-list">
+            <div><dt>工作台</dt><dd id="service-workbench"></dd></div>
+            <div><dt>MySQL 数据库</dt><dd id="service-database"></dd></div>
+            <div><dt>账号与公共图库</dt><dd id="service-cloud"></dd></div>
+        </dl>
+        <p class="muted" id="service-message" role="status"></p>
+        <div class="account-actions"><button type="button" id="service-refresh">重新检测</button></div>
+    </dialog>
+    <dialog id="admin-login-dialog" aria-labelledby="admin-login-title">
+        <div class="dialog-header">
+            <span class="dialog-mark" data-icon="shield"></span>
+            <h2 id="admin-login-title">管理员登录</h2>
+            <button type="button" class="icon" data-close="admin-login-dialog" aria-label="关闭管理员登录"><span data-icon="close"></span></button>
+        </div>
+        <p id="admin-login-notice" role="status"></p>
+        <div class="account-actions">
+            <button class="ghost" id="admin-services" type="button">服务状态</button>
+            <button id="admin-switch" type="button" hidden>退出当前账号</button>
+            <button id="admin-verify" type="button" hidden>验证管理员邮箱</button>
+        </div>
     </dialog>
     <dialog id="cloud-account-dialog" aria-labelledby="cloud-account-title">
         <div class="dialog-header">

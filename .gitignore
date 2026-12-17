@@ -2,6 +2,7 @@
 /target/
 /.local-build/
 /slidebranch-cloud.env
+/slidebranch.json
 *.class
 *.jar
 !.mvn/wrapper/maven-wrapper.jar

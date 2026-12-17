@@ -4,7 +4,30 @@ SlideBranch 用整页图片制作演示稿。每页可以保存多个生成、�
 
 ## MySQL 8.4 版
 
-首次部署请先阅读 [实现报告与运行步骤](docs/implementation.md)。本机已经初始化的实例使用 `python local_mysql.py start` 和 `python local_mysql.py app` 启动。请勿重复初始化。管理员从工作台右上角的账号面板进入「审核与日志」。
+在 Windows 上双击 [start-slidebranch.cmd](start-slidebranch.cmd)，或从项目根目录运行 `python -X utf8 local_mysql.py up`。启动器会检查 MySQL、账号服务和工作台，就绪后打开浏览器。缺少 JAR 时，双击脚本会先执行 Maven 打包。修改源码后请手动运行 `mvn package` 重新构建。
+
+### 三种连接方式
+
+- **本机运行全部服务**。按提示输入管理员邮箱和 SMTP 授权码。默认使用 QQ 邮箱，发信邮箱默认与管理员相同。授权码输入时不回显，不写入配置文件。工作台默认使用 8080，账号服务使用 8090，MySQL 使用 13317。
+- **连接已有账号服务器**。在 `slidebranch.json` 中设置 `SLIDEBRANCH_CLOUD_URL` 为服务根地址，例如 `https://slides.example.org`。启动器不会再启动本机账号服务。管理员邮箱和发信设置由远端管理。
+- **只编辑本机项目**。管理员邮箱提示处直接回车。账号与公共图库显示未配置，无法进入审核后台。
+
+在顶部点击「管理员登录」，通过邮箱验证码验证，管理员可进入「审核与日志」。普通用户需要先退出再更换账号。点击「服务状态」可查看工作台、MySQL 和账号服务，点击「重新检测」刷新。检测不验证 SMTP 发信能力。按 Ctrl+C 停止本次启动的 Java 进程，本机 MySQL 保持运行。需要停止独立实例时执行 `python local_mysql.py stop`。
+
+### 连接配置
+
+双击脚本首次运行时会从 [slidebranch.example.json](slidebranch.example.json) 创建 `slidebranch.json`。本机文件已加入 Git 忽略列表，勿随项目分享。环境变量优先，空字符串沿用默认值。修改后重启生效。启动器会检查项目附近的 MySQL、Windows 服务注册表、常见安装目录及 PATH。找不到时填写 `MYSQL_BIN`，路径可使用正斜杠。
+
+| 配置项 | 用途 |
+| --- | --- |
+| MYSQL_BIN、JAVA_HOME | MySQL 的 bin 目录、JDK 根目录 |
+| MYSQL_PORT、SLIDEBRANCH_PORT、SLIDEBRANCH_CLOUD_PORT | 本机独立数据库、工作台和账号服务端口 |
+| SLIDEBRANCH_CLOUD_ADMIN_EMAIL | 本机账号服务的管理员邮箱 |
+| SLIDEBRANCH_CLOUD_ALLOWED_EMAILS | 允许申请注册的邮箱，英文逗号分隔 |
+| SLIDEBRANCH_SMTP_HOST、SLIDEBRANCH_SMTP_PORT、SLIDEBRANCH_SMTP_USERNAME | 发信服务器、隐式 TLS 端口及发信邮箱 |
+| SLIDEBRANCH_MYSQL_URL、SLIDEBRANCH_MYSQL_USER、SLIDEBRANCH_MYSQL_PASSWORD | 已初始化的外部数据库连接，如 jdbc:mysql://127.0.0.1:3306/slidebranch |
+
+外部 MySQL 和已有账号服务器可独立设置。填写 JDBC 地址后，启动器跳过本机实例管理，直接使用指定的数据库。确认该库已按 [实现报告](docs/implementation.md) 初始化，文件目录与库内记录匹配。密码字段为明文，建议通过环境变量提供数据库密码，SMTP 授权码保留为空并在启动时输入。
 
 ## 客户端与云端
 
@@ -30,7 +53,7 @@ python local_mysql.py app
 
 从源码启动时，如需使用邮箱登录或云端图库，可把 [地址配置示例](packaging/cloud/slidebranch-cloud.env.example) 复制到仓库根目录并命名为 `slidebranch-cloud.env`。修改其中的云端地址后启动工作台。若同时设置了云端地址或 HTTP 开关的环境变量，环境变量优先。
 
-首次运行默认进入本地演示模式。生成原图时使用占位图，修改时在父图上叠加本次指令，便于在没有 API 密钥时验证整个流程。
+未配置图像生成服务时，原有图像生成模块会显示「本地演示」，与邮箱登录及管理员权限无关。生成原图时使用占位图，修改时在父图上叠加本次指令，便于在没有 API 密钥时验证整个流程。
 
 ## 课设演示：Excel 文稿和统计报表
 
