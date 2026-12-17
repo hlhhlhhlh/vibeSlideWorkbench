@@ -1,5 +1,16 @@
 # SlideBranch 数据库实现报告
 
+## 设计与实现的对应关系
+
+[核心概念模型](database-design.md)描述 6 类实体、9 类联系。[物理模型](physical-model.md)列出实际 19 张表和 29 条外键。现有数据库无须迁移。两端同库时，在 MySQL 客户端选择 slidebranch 库后执行 `source docs/core-model.sql`，返回 E1 至 E6、R1 至 R9 的实例数。仅在工作台和配套云端使用同一库时执行，分库部署不要跨服务授权。
+
+重复接受同一邀请沿用已有权限。查看邀请不能降低编辑权限，编辑邀请可将查看者升级。所有者主动降级成员时会撤销原邀请，避免被旧链接重新提升。复测命令如下。
+
+```powershell
+python tests/smoke_core_model.py
+python tests/smoke_concurrency.py
+```
+
 ## 1. 运行环境与部署
 
 本次使用 MySQL 8.4.13、Connector/J 9.3.0、Java 21 以上版本与 Maven。工作台和云端分别打包为 slidebranch.jar 与 slidebranch-cloud.jar。两者使用 shared/MySql.java 建立连接，统一按 UTC 读写时间。项目库由工作台管理，账号和公共图库由云端服务管理。工作台通过 HTTP 请求云端，无需从浏览器连接数据库。

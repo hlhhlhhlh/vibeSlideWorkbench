@@ -2,6 +2,10 @@
 
 SlideBranch 用整页图片制作演示稿。每页可以保存多个生成、上传或编辑得到的图片版本，采用的版本用于导出。
 
+## 数据库课程设计
+
+[概念设计及规范化分析](docs/database-design.md) · [可编辑 E-R 图](docs/core-er.drawio) · [完整物理模型](docs/physical-model.md) · [实现与测试](docs/implementation.md)
+
 ## MySQL 8.4 版
 
 在 Windows 上双击 [start-slidebranch.cmd](start-slidebranch.cmd)，或从项目根目录运行 `python -X utf8 local_mysql.py up`。启动器会检查 MySQL、账号服务和工作台，就绪后打开浏览器。缺少 JAR 时，双击脚本会先执行 Maven 打包。修改源码后请手动运行 `mvn package` 重新构建。

@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 from mysql_fixture import Fixture, settings as mysql_settings
 from mysql_fixture import test_directory
 import threading
+import hashlib
+import secrets
 
 from smoke_cloud_session import CloudFixture, sign_in
 from smoke_coursework import JAR, single_pixel_png, workbench
@@ -24,8 +26,26 @@ def smoke(root, cloud):
         db = Fixture(data)
         db.execute("UPDATE decks SET owner_id=(SELECT id FROM workbench_identities "
                    "WHERE name='alice@example.test') WHERE id=?", (deck,))
-        db.execute("INSERT INTO deck_members(deck_id,user_id,permission) "
-                   "SELECT ?,id,'editor' FROM workbench_identities WHERE name='bob@example.test'", (deck,))
+        # Seed a live link without opening a LAN listener. All joins use the real HTTP endpoint.
+        def invite(permission):
+            token = secrets.token_urlsafe(32)
+            digest = hashlib.sha256(token.encode()).hexdigest()
+            db.execute("UPDATE decks SET invite_token_hash=?,invite_permission=?,invite_expires_at=UNIX_TIMESTAMP()+300 "
+                       "WHERE id=?", (digest, permission, deck))
+            return {"token": token}
+
+        accept = "/invitations/accept"
+        for role, expected in [("viewer", "viewer"), ("editor", "editor"), ("viewer", "editor")]:
+            link = invite(role)
+            for _ in range(2):
+                assert bob.request(accept, link)["deck"] == deck
+            assert bob.request(project)["access"] == expected
+        assert alice.request(accept, link)["deck"] == deck
+        assert len(alice.request(project + "/members")["members"]) == 1
+        alice.request(project + "/members", {"email":"bob@example.test", "permission":"viewer"})
+        bob.request(accept, link, status=404)
+        assert bob.request(project)["access"] == "viewer"
+        alice.request(project + "/members", {"email":"bob@example.test", "permission":"editor"})
 
         initial = alice.request(project)["slides"][0]
         assert bob.request(project)["slides"][0] == initial
